@@ -1,7 +1,7 @@
 // Offline cache only. This worker never sends your data anywhere.
-const VERSION = '1.4';
+const VERSION = '1.5';
 const CACHE = 'helm-' + VERSION;
-const FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png'];
+const FILES = ['./', './index.html', './manifest.webmanifest', './config.js', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
   // Download fresh copies (skip the browser's HTTP cache), then take over immediately.

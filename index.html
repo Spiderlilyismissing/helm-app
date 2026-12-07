@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#0a0b10">
@@ -212,6 +212,12 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 .lockbadge{display:inline-flex;gap:6px;align-items:center;font-size:12px;font-weight:600;color:var(--good);background:color-mix(in srgb,var(--good) 12%,transparent);padding:4px 10px;border-radius:999px}
 
 /* quick actions, notes, badges, kegel, print */
+.acctrow{width:100%;display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:14px;box-shadow:var(--shadow);cursor:pointer;color:var(--text);font-size:15px}
+.rcode{font:700 19px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;text-align:center;background:var(--surface2);border:1px dashed var(--accent);border-radius:14px;padding:14px 8px;margin:10px 0;overflow-wrap:anywhere;user-select:all}
+.meter{height:6px;border-radius:9px;background:var(--surface2);margin:8px 0 4px;overflow:hidden}.meter i{display:block;height:100%;width:0;transition:width .2s}
+input[type=email]{background:var(--surface2);border:1px solid transparent;border-radius:13px;padding:10px 12px;width:100%;min-width:0;color:var(--text);font-size:16px}
+#lockAcct label.f{margin-bottom:8px}
+#lockAcct input{background:var(--surface);border-color:var(--line)}
 .qa{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
 .qa button{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:12px 6px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;font-weight:600;cursor:pointer;box-shadow:var(--shadow);color:var(--text)}
 .qa button span{font-size:22px}
@@ -251,9 +257,11 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
     <div class="pinrow" id="pinDots"></div>
     <div class="err" id="pinErr"></div>
     <div class="pad" id="pad"></div>
-    <p class="faint small" style="margin-top:22px">Everything is encrypted on this device with your PIN.<br>No account. No cloud. No tracking.</p>
+    <p class="faint small" id="lockFoot" style="margin-top:22px">Everything is encrypted on this device with your PIN.<br>No ads. No tracking. Nobody else can read it.</p>
     <button class="btn sm danger hidden" id="forgotBtn" style="margin-top:6px">Forgot PIN</button>
     <button class="btn sm hidden" id="cancelPin" style="margin-top:6px">Cancel</button>
+    <div id="lockAcct" class="hidden" style="margin-top:14px"></div>
+    <button class="btn hidden" id="lockRestore" style="margin-top:14px">☁ I have an account: restore my data</button>
   </div>
 </div>
 
@@ -277,19 +285,20 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
   <button data-view="coach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>Coach</button>
 </nav>
 
+<script src="config.js"></script>
 <script>
 'use strict';
 /* =========================================================
    Helm — private men's health tracker.
    All data lives only in this browser's storage, encrypted
    with AES-256-GCM using a key derived from your PIN.
-   This page makes no network requests (see CSP connect-src 'none').
+   The only network calls are the optional end-to-end encrypted backup (see CLOUD ACCOUNT below).
    ========================================================= */
 
 const STORE = 'helm.vault.v1';
-const APP_VERSION = '1.4';
+const APP_VERSION = '1.5';
 const enc = new TextEncoder(), dec = new TextDecoder();
-const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const b64 = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
 const ITER = 150000;
@@ -306,7 +315,7 @@ function freshState() {
     profile: { name: '', dob: '', heightCm: null },
     settings: { units: 'metric', autolock: 1, hideSex: false, region: 'ZA' },
     days: {}, body: [], labs: [], meds: [], acts: [], tests: [], contacts: [], screen: {},
-    kegel: [], mind: [], mindSkip: '', badges: null
+    kegel: [], mind: [], mindSkip: '', badges: null, del: [], mt: 0, sync: null
   };
 }
 // Older saves and backups may miss newer fields: fill them in so nothing breaks.
@@ -315,8 +324,10 @@ function migrate() {
   for (const k in f) if (S[k] === undefined) S[k] = f[k];
   S.settings = Object.assign(f.settings, S.settings);
   S.profile = Object.assign(f.profile, S.profile);
+  ['kegel', 'mind'].forEach(a => S[a].forEach(x => { if (!x.id) x.id = uid(); }));
   if (S.badges === null) S.badges = earnedBadges().map(b => b.id); // don't celebrate old achievements
 }
+function rm(arr, id) { (S.del = S.del || []).push(id); S[arr] = S[arr].filter(x => x.id !== id); }
 const buzz = (ms = 8) => { try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
 async function saveNow() {
   if (!KEY || !S) return;
@@ -327,7 +338,8 @@ async function saveNow() {
   if (S.badges) { const fresh = earnedBadges().filter(b => !S.badges.includes(b.id)); if (fresh.length) { S.badges.push(...fresh.map(b => b.id)); toast(`🏆 Milestone unlocked: ${fresh[0].n}`); buzz([20, 40, 20]); saveT = setTimeout(saveNow, 50); } }
 }
 let saveT = null;
-function save() { const ss = document.getElementById('saveState'); if (ss) { ss.textContent = 'Saving…'; ss.style.color = 'var(--muted)'; } clearTimeout(saveT); saveT = setTimeout(saveNow, 250); }
+const dayJson = d => { const c = Object.assign({}, d); delete c.u; return JSON.stringify(c); }, DAYSNAP = {};
+function save() { if (S) { S.mt = Date.now(); const d = S.days[CUR]; if (d) { const j = dayJson(d); if (j !== DAYSNAP[CUR]) { d.u = S.mt; DAYSNAP[CUR] = j; } } } scheduleSync(); const ss = document.getElementById('saveState'); if (ss) { ss.textContent = 'Saving…'; ss.style.color = 'var(--muted)'; } clearTimeout(saveT); saveT = setTimeout(saveNow, 250); }
 async function saveClick() { clearTimeout(saveT); await saveNow(); toast('✓ All changes saved'); }
 
 /* ---------- helpers ---------- */
@@ -526,7 +538,7 @@ function go(v) {
 document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => go(b.dataset.view)));
 function render() {
   $('#navSex').classList.toggle('hidden', !!S.settings.hideSex);
-  const V = { kegel: vKegel, report: vReport, today: vToday, trends: vTrends, body: vBody, labs: vLabs, sex: vSex, coach: vCoach, life: vLife, help: vHelp, settings: vSettings };
+  const V = { account: vAccount, kegel: vKegel, report: vReport, today: vToday, trends: vTrends, body: vBody, labs: vLabs, sex: vSex, coach: vCoach, life: vLife, help: vHelp, settings: vSettings };
   $('#view').innerHTML = (V[VIEW] || vToday)();
   (AFTER[VIEW] || (() => {}))();
 }
@@ -577,6 +589,7 @@ function mindCard() {
 }
 function vToday() {
   const d = day(CUR), isToday = CUR === today();
+  if (!(CUR in DAYSNAP)) DAYSNAP[CUR] = dayJson(d);
   const red = d.sym.filter(s => RED_FLAGS.includes(s));
   const counter = (k, label, emo) => `<div class="counter"><div class="emo">${emo}</div><div class="lab">${label}</div><div class="val" id="v_${k}">${k === 'bowel' ? d.bowel.length : (d[k] || 0)}</div><div class="ctl"><button data-dec="${k}" aria-label="minus">−</button><button class="plus" data-inc="${k}" aria-label="plus">+</button></div></div>`;
   const slider = (k, label) => `<div class="slider"><span class="small muted">${label}</span><input type="range" min="1" max="10" value="${d[k] ?? 5}" data-sl="${k}" class="${d[k] == null ? 'unset' : ''}" style="--p:${((d[k] ?? 5) - 1) / 9 * 100}%"><span id="s_${k}">${d[k] ?? '–'}</span></div>`;
@@ -662,7 +675,7 @@ AFTER.today = () => {
     $('#mindSkip').onclick = () => { S.mindSkip = today(); MIND_OPEN = false; save(); render(); };
     $('#mindSave').onclick = () => {
       if (ans.includes(null)) return toast('Pick an answer for both');
-      const score = ans[0] + ans[1]; S.mind.push({ date: today(), score }); MIND_OPEN = false; save();
+      const score = ans[0] + ans[1]; S.mind.push({ id: uid(), date: today(), score }); MIND_OPEN = false; save();
       const H = HOTLINES[S.settings.region || 'ZA'];
       $('#mindCard').outerHTML = score >= 3
         ? `<div class="card" style="border-color:color-mix(in srgb,var(--accent) 40%,transparent)"><h3><span class="ic">🫶</span>Thanks for being honest</h3><p style="margin-top:0">That sounds heavy, and you're not the only one. 1 in 5 men go through this, and most never say it out loud. You don't have to fix it alone.</p><p class="small muted">Talking helps: a friend, your doctor, or a free helpline. ${H.items.slice(1, 3).map(i => `<br>• ${esc(i[0])}: <b>${esc(i[1])}</b>`).join('')}</p><button class="btn pri" data-goto="help">See all hotlines</button></div>`
@@ -768,7 +781,7 @@ AFTER.body = () => {
     if ([e.weight, e.waist, e.bodyFat, e.length, e.girth, e.flaccid].every(v => v == null) && !e.testes) return toast('Enter at least one value');
     S.body.push(e); save(); toast('Saved'); render();
   };
-  on('[data-delb]', 'click', e => { if (confirm('Delete this entry?')) { S.body = S.body.filter(b => b.id !== e.currentTarget.dataset.delb); save(); render(); } });
+  on('[data-delb]', 'click', e => { if (confirm('Delete this entry?')) { rm('body', e.currentTarget.dataset.delb); save(); render(); } });
 };
 
 /* ---------- LABS & SUPPLEMENTS ---------- */
@@ -841,10 +854,10 @@ function vLabs() {
 AFTER.labs = () => {
   $('#lAdd').onclick = () => { const v = num($('#lV').value); if (v == null) return toast('Enter a value'); S.labs.push({ id: uid(), k: $('#lK').value, v, date: $('#lD').value || today() }); LAB_OPEN = $('#lK').value; save(); toast('Saved'); render(); };
   on('[data-lo]', 'click', e => { const k = e.currentTarget.dataset.lo; LAB_OPEN = LAB_OPEN === k ? null : k; render(); });
-  on('[data-dell]', 'click', e => { e.preventDefault(); e.stopPropagation(); S.labs = S.labs.filter(l => l.id !== e.currentTarget.dataset.dell); save(); render(); });
+  on('[data-dell]', 'click', e => { e.preventDefault(); e.stopPropagation(); rm('labs', e.currentTarget.dataset.dell); save(); render(); });
   $('#mAdd').onclick = () => { const n = $('#mN').value.trim(); if (!n) return toast('Enter a name'); S.meds.push({ id: uid(), name: n, dose: $('#mDo').value.trim(), site: $('#mSite').value, date: $('#mD').value || today() }); buzz(); save(); render(); };
   on('[data-again]', 'click', e => { const m = S.meds.find(x => x.id === e.currentTarget.dataset.again); S.meds.push({ ...m, id: uid(), date: today() }); save(); toast('Logged'); render(); });
-  on('[data-delm]', 'click', e => { S.meds = S.meds.filter(x => x.id !== e.currentTarget.dataset.delm); save(); render(); });
+  on('[data-delm]', 'click', e => { rm('meds', e.currentTarget.dataset.delm); save(); render(); });
 };
 
 /* ---------- SEXUAL HEALTH ---------- */
@@ -901,13 +914,13 @@ AFTER.sex = () => {
     const a = { id: uid(), date: $('#aD').value || today(), kind: $('#aK').value, who: $('#aW').value.trim(), prot: $('#aP').value, erec: $('#aE').value, notes: $('#aN').value.trim() };
     if (a.kind === 'solo') { a.who = ''; a.prot = 'N/A'; }
     S.acts.push(a);
-    if ($('#aEj').value === 'yes') day(a.date).ejac++;
+    if ($('#aEj').value === 'yes') { day(a.date).ejac++; day(a.date).u = Date.now(); }
     save(); toast('Saved'); render();
   };
-  on('[data-dela]', 'click', e => { S.acts = S.acts.filter(x => x.id !== e.currentTarget.dataset.dela); save(); render(); });
+  on('[data-dela]', 'click', e => { rm('acts', e.currentTarget.dataset.dela); save(); render(); });
   on('[data-tt]', 'click', e => { buzz(); e.currentTarget.classList.toggle('on'); });
   $('#tAdd').onclick = () => { const types = [...document.querySelectorAll('[data-tt].on')].map(b => b.dataset.tt); S.tests.push({ id: uid(), date: $('#tD').value || today(), result: $('#tR').value, types }); save(); toast('Saved'); render(); };
-  on('[data-delt]', 'click', e => { S.tests = S.tests.filter(x => x.id !== e.currentTarget.dataset.delt); save(); render(); });
+  on('[data-delt]', 'click', e => { rm('tests', e.currentTarget.dataset.delt); save(); render(); });
 };
 
 /* ---------- LIFE STAGES ---------- */
@@ -974,7 +987,7 @@ function vHelp() {
 AFTER.help = () => {
   on('[data-reg]', 'click', e => { REGION = e.currentTarget.dataset.reg; S.settings.region = REGION; save(); render(); });
   $('#cAdd').onclick = () => { const n = $('#cN').value.trim(); if (!n) return toast('Enter a name'); S.contacts.push({ id: uid(), name: n, phone: $('#cP').value.trim(), note: $('#cNo').value.trim() }); save(); render(); };
-  on('[data-delc]', 'click', e => { S.contacts = S.contacts.filter(c => c.id !== e.currentTarget.dataset.delc); save(); render(); });
+  on('[data-delc]', 'click', e => { rm('contacts', e.currentTarget.dataset.delc); save(); render(); });
 };
 
 /* ---------- COACH (on-device, rule-based) ---------- */
@@ -1095,7 +1108,7 @@ AFTER.kegel = () => {
       if (left <= 0) {
         if (phase === 'rest') {
           if (rep >= L.reps) { // finished
-            S.kegel.push({ date: today(), level: KLEVEL, reps: L.reps }); save(); buzz([30, 60, 30]);
+            S.kegel.push({ id: uid(), date: today(), level: KLEVEL, reps: L.reps }); save(); buzz([30, 60, 30]);
             $('#kphase').textContent = 'Done 💪'; $('#kcount').textContent = 'Great session'; $('#kgo').textContent = 'Go again';
             ring.style.transition = 'transform .4s'; ring.style.transform = 'scale(.7)'; KT = null; setTimeout(() => VIEW === 'kegel' && !KT && render(), 1600); return;
           }
@@ -1144,10 +1157,384 @@ function vReport() {
 }
 AFTER.report = () => { $('#rPrint').onclick = () => window.print(); };
 
+/* ---------- CLOUD ACCOUNT: end-to-end encrypted backup & sync ----------
+   How it stays safe:
+   - Your password never leaves the phone. It is stretched into two unrelated secrets:
+     1) a login secret sent to Firebase, and 2) an unlock key that never leaves this phone.
+   - All health data is encrypted on the phone with a random 256-bit data key before upload.
+     The server only stores the encrypted data plus the data key locked by your password and
+     by your recovery code. Google, Firebase and the app's creator can't read any of it.
+   - Forgot the password? Reset it by email, then unlock with your recovery code.
+   - Database rules only let a verified account touch its own encrypted box. */
+const CFG = window.HELM_CONFIG || {};
+const CLOUD_ON = !!(CFG.apiKey && CFG.projectId);
+const IDT = 'https://identitytoolkit.googleapis.com/v1/accounts:';
+const STK = 'https://securetoken.googleapis.com/v1/token';
+const FSB = () => `https://firestore.googleapis.com/v1/projects/${CFG.projectId}/databases/(default)/documents/vaults/`;
+const CLOUD_ITER = 600000, AUTH_ITER = 100000, REC_ITER = 100000;
+let PART = 700000; // characters per stored piece (Firestore limit is 1 MiB per document)
+let TOKEN = null, TOKEN_EXP = 0, RT = null, SYNCING = false, SYNC_T = null, SYNC_MSG = '';
+
+async function pbkdf2Bits(pass, salt, it) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: it, hash: 'SHA-256' }, base, 256));
+}
+const hex = u => Array.from(u, b => b.toString(16).padStart(2, '0')).join('');
+const normEmail = e => e.trim().toLowerCase();
+async function authSecret(email, pw) { return 'h1.' + hex(await pbkdf2Bits(pw, enc.encode('helm-auth|' + normEmail(email)), AUTH_ITER)); }
+async function kekFrom(secret, salt, it) { return crypto.subtle.importKey('raw', await pbkdf2Bits(secret, salt, it), 'AES-GCM', false, ['encrypt', 'decrypt']); }
+const aesKey = raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+async function sealBytes(key, bytes) { const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes)); const o = new Uint8Array(12 + ct.length); o.set(iv); o.set(ct, 12); return o; }
+async function openBytes(key, p) { return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: p.slice(0, 12) }, key, p.slice(12))); }
+async function gz(bytes) { if (!window.CompressionStream) return [bytes, false]; return [new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()), true]; }
+async function gunz(bytes, z) { if (!z) return bytes; return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); }
+const RC_ABC = 'ABCDEFGHJKMNPQRSTVWXYZ0123456789';
+function newRecoveryCode() { const r = crypto.getRandomValues(new Uint8Array(20)); return Array.from(r, b => RC_ABC[b & 31]).join('').match(/.{4}/g).join('-'); }
+const normCode = c => c.toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1').replace(/[^A-Z0-9]/g, '');
+function pwProblems(pw, email) {
+  if (pw.length < 10) return 'Use at least 10 characters.';
+  if (/^(.)\1+$/.test(pw) || /^(0123456789|1234567890|password|qwertyuiop|helmhelm)/i.test(pw)) return 'That password is too easy to guess.';
+  if (email && pw.toLowerCase().includes(normEmail(email).split('@')[0]) && normEmail(email).split('@')[0].length > 3) return "Don't use your email name in the password.";
+  return '';
+}
+function pwScore(pw) { let s = 0; if (pw.length >= 10) s++; if (pw.length >= 14) s++; if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) s++; if (/\d/.test(pw)) s++; if (/[^A-Za-z0-9]/.test(pw)) s++; return Math.min(4, s); }
+
+const ERRS = {
+  EMAIL_EXISTS: 'That email already has an account. Sign in instead.',
+  INVALID_LOGIN_CREDENTIALS: 'Wrong email or password.', INVALID_PASSWORD: 'Wrong email or password.', EMAIL_NOT_FOUND: 'Wrong email or password.',
+  INVALID_EMAIL: 'That email address looks wrong.', TOO_MANY_ATTEMPTS_TRY_LATER: 'Too many tries. Wait a few minutes and try again.',
+  USER_DISABLED: 'This account has been disabled.', NETWORK: "Can't reach the internet. Check your connection.",
+  NOT_VERIFIED: 'Verify your email first: tap the link we sent you, then try again.', NO_BACKUP: "This account doesn't have a backup yet. Sign in on the phone you created it on and verify your email first.",
+  BAD_CODE: "That recovery code doesn't match this account.", OperationError: 'Wrong password or recovery code.'
+};
+const errText = e => ERRS[(e && e.message || '').split(' ')[0]] || ERRS[e && e.name] || 'Something went wrong: ' + ((e && e.message) || 'unknown');
+
+async function idt(path, body) {
+  let r; try { r = await fetch(IDT + path + '?key=' + encodeURIComponent(CFG.apiKey), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch { throw new Error('NETWORK'); }
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error((j.error && j.error.message) || 'NETWORK'); return j;
+}
+function setTok(j) {
+  TOKEN = j.idToken || j.id_token; TOKEN_EXP = Date.now() + (+(j.expiresIn || j.expires_in || 3600) - 120) * 1000;
+  const rt = j.refreshToken || j.refresh_token; if (rt) { RT = rt; if (S && S.sync) S.sync.rt = rt; }
+}
+async function token() {
+  if (TOKEN && Date.now() < TOKEN_EXP) return TOKEN;
+  if (!RT) throw new Error('SIGNED_OUT');
+  let r; try { r = await fetch(STK + '?key=' + encodeURIComponent(CFG.apiKey), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(RT) }); } catch { throw new Error('NETWORK'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const m = (j.error && j.error.message) || 'NETWORK'; if (/TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_NOT_FOUND|USER_DISABLED/.test(m)) throw new Error('SIGNED_OUT'); throw new Error(m); }
+  setTok(j); return TOKEN;
+}
+function claims(t) { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch { return {}; } }
+async function fsReq(method, path, body, query = '') {
+  let r; try { r = await fetch(FSB() + path + query, { method, headers: { Authorization: 'Bearer ' + await token(), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); } catch (e) { if (e.message === 'SIGNED_OUT') throw e; throw new Error('NETWORK'); }
+  if (r.status === 404 && method !== 'PATCH') return null;
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error((j.error && j.error.status) || 'NETWORK'); e.code = r.status; throw e; }
+  return j;
+}
+const FV = { s: v => ({ stringValue: String(v) }), i: v => ({ integerValue: String(v) }), b: v => ({ booleanValue: !!v }) };
+function unf(doc) { const o = {}; for (const k in (doc.fields || {})) { const f = doc.fields[k]; o[k] = f.stringValue ?? (f.integerValue != null ? +f.integerValue : f.booleanValue); } return o; }
+
+function cloudCopy() { const c = Object.assign({}, S); delete c.sync; return c; }
+async function pullParts(uid, m, dek) {
+  const parts = await Promise.all(Array.from({ length: m.n }, (_, i) => fsReq('GET', `${uid}/parts/p${i}`)));
+  let data = '';
+  for (const p of parts) { if (!p) throw new Error('IN_FLUX'); const pm = unf(p); if (pm.rev !== m.rev) throw new Error('IN_FLUX'); data += pm.d; }
+  return JSON.parse(dec.decode(await gunz(await openBytes(dek, unb64(data)), m.gz)));
+}
+async function pushRemote(u, dek, meta, wrap) {
+  const [z, isz] = await gz(enc.encode(JSON.stringify(cloudCopy())));
+  const data = b64(await sealBytes(dek, z)), rev = uid() + uid(), n = Math.max(1, Math.ceil(data.length / PART));
+  await Promise.all(Array.from({ length: n }, (_, i) => fsReq('PATCH', `${u}/parts/p${i}`, { fields: { rev: FV.s(rev), d: FV.s(data.slice(i * PART, (i + 1) * PART)) } })));
+  const fields = Object.assign({}, wrap, { v: FV.i(1), rev: FV.s(rev), n: FV.i(n), gz: FV.b(isz), t: FV.i(Date.now()) });
+  const q = meta ? '?currentDocument.updateTime=' + encodeURIComponent(meta.updateTime) : '?currentDocument.exists=false';
+  await fsReq('PATCH', u, { fields }, q);
+  return rev;
+}
+function wrapOf(meta) { const w = {}; ['salt', 'it', 'wpw', 'rsalt', 'wrec'].forEach(k => { if (meta.fields[k]) w[k] = meta.fields[k]; }); return w; }
+
+// Combine two copies of the data (this phone + the cloud) without losing anything.
+function mergeState(L, R) {
+  const del = new Set([...(L.del || []), ...(R.del || [])]);
+  const newer = (R.mt || 0) > (L.mt || 0) ? R : L;
+  const out = Object.assign({}, L, { profile: newer.profile, settings: newer.settings, mindSkip: newer.mindSkip, del: [...del] });
+  out.days = Object.assign({}, R.days);
+  for (const k in L.days) { const l = L.days[k], r = out.days[k]; if (!r || (hasData(l) && (!hasData(r) || (l.u || 0) >= (r.u || 0)))) out.days[k] = l; }
+  for (const a of ['body', 'labs', 'meds', 'acts', 'tests', 'contacts', 'kegel', 'mind']) {
+    const m = new Map(); (R[a] || []).forEach(x => m.set(x.id, x)); (L[a] || []).forEach(x => m.set(x.id, x));
+    out[a] = [...m.values()].filter(x => !del.has(x.id));
+  }
+  out.screen = Object.assign({}, R.screen || {}); for (const k in (L.screen || {})) if (!out.screen[k] || L.screen[k] > out.screen[k]) out.screen[k] = L.screen[k];
+  out.badges = [...new Set([...(L.badges || []), ...(R.badges || [])])];
+  out.mt = Math.max(L.mt || 0, R.mt || 0); out.sync = L.sync;
+  return out;
+}
+function setSync(msg) { SYNC_MSG = msg; const el = document.getElementById('syncState'); if (el) el.textContent = msg; }
+function scheduleSync() { if (CLOUD_ON && S && S.sync && S.sync.uid) { clearTimeout(SYNC_T); SYNC_T = setTimeout(() => syncNow(), 3000); } }
+const syncedAgo = () => S.sync.at ? 'Backed up ' + new Date(S.sync.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : 'Not backed up yet';
+
+async function syncNow(manual) {
+  if (!CLOUD_ON || !S || !S.sync || !S.sync.uid || SYNCING) return;
+  SYNCING = true; setSync('Syncing…');
+  const startS = S;
+  try {
+    const t = await token();
+    if (!claims(t).email_verified) { S.sync.verified = false; setSync('Verify your email to turn on backup'); return; }
+    S.sync.verified = true;
+    const dek = await aesKey(unb64(S.sync.dek));
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const meta = await fsReq('GET', S.sync.uid);
+      let changed = false;
+      if (meta) {
+        S.sync.wrap = wrapOf(meta);
+        const m = unf(meta);
+        if (m.rev !== S.sync.rev) {
+          let R; try { R = await pullParts(S.sync.uid, m, dek); } catch (e) { if (e.message === 'IN_FLUX') { await new Promise(r => setTimeout(r, 800)); continue; } throw e; }
+          if (S !== startS) return; // locked meanwhile
+          S = mergeState(S, R); changed = true;
+        }
+      }
+      if (!meta || changed || (S.mt || 0) > (S.sync.at || 0)) {
+        const at = Date.now();
+        try { S.sync.rev = await pushRemote(S.sync.uid, dek, meta, S.sync.wrap); S.sync.at = at; }
+        catch (e) { if (e.code === 400 || e.code === 409) continue; throw e; } // someone else synced first: merge again
+      } else S.sync.at = Math.max(S.sync.at || 0, Date.now());
+      await saveNow(true);
+      if (changed && KEY && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) { const y = scrollY; render(); scrollTo(0, y); }
+      setSync('☁ ' + syncedAgo()); if (manual) toast('☁ Backed up'); return;
+    }
+    setSync('Busy, will retry soon'); SYNC_T = setTimeout(() => syncNow(), 15000);
+  } catch (e) {
+    if (e.message === 'SIGNED_OUT') { if (S && S.sync) { S.sync.needLogin = true; saveNow(true); } setSync('Signed out: sign in again to keep backing up'); }
+    else if (e.message === 'NETWORK') setSync('Offline: will back up when you\'re online');
+    else setSync('Backup failed: ' + errText(e));
+    if (manual) toast(SYNC_MSG);
+  } finally { SYNCING = false; }
+}
+
+// Sign in and open the backup. Returns everything needed to restore or link this phone.
+async function cloudSignIn(email, pw) {
+  email = normEmail(email);
+  const j = await idt('signInWithPassword', { email, password: await authSecret(email, pw), returnSecureToken: true });
+  setTok(j);
+  if (!claims(TOKEN).email_verified) throw new Error('NOT_VERIFIED');
+  const meta = await fsReq('GET', j.localId); if (!meta) throw new Error('NO_BACKUP');
+  const m = unf(meta);
+  const dekRaw = await openBytes(await kekFrom(pw, unb64(m.salt), m.it), unb64(m.wpw));
+  const R = await pullParts(j.localId, m, await aesKey(dekRaw));
+  return { sync: { uid: j.localId, email, dek: b64(dekRaw), rt: RT, wrap: wrapOf(meta), rev: m.rev, at: Date.now(), verified: true }, R };
+}
+// After "forgot password": the user set a new password on Firebase's page. Unlock with the recovery code,
+// re-lock the data key with the new password and switch the login to the safe derived secret.
+async function cloudReset(email, newPw, code) {
+  email = normEmail(email);
+  const j = await idt('signInWithPassword', { email, password: newPw, returnSecureToken: true });
+  setTok(j);
+  const meta = await fsReq('GET', j.localId); if (!meta) throw new Error('NO_BACKUP');
+  const m = unf(meta);
+  let dekRaw; try { dekRaw = await openBytes(await kekFrom(normCode(code), unb64(m.rsalt), REC_ITER), unb64(m.wrec)); } catch { throw new Error('BAD_CODE'); }
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const wrap = Object.assign(wrapOf(meta), { salt: FV.s(b64(salt)), it: FV.i(CLOUD_ITER), wpw: FV.s(b64(await sealBytes(await kekFrom(newPw, salt, CLOUD_ITER), dekRaw))) });
+  setTok(await idt('update', { idToken: TOKEN, password: await authSecret(email, newPw), returnSecureToken: true }));
+  const R = await pullParts(j.localId, m, await aesKey(dekRaw));
+  const sync = { uid: j.localId, email, dek: b64(dekRaw), rt: RT, wrap, rev: m.rev, at: 0, verified: true };
+  await fsReq('PATCH', j.localId, { fields: Object.assign({}, meta.fields, wrap) }, '?currentDocument.updateTime=' + encodeURIComponent(meta.updateTime));
+  return { sync, R };
+}
+async function cloudCreate(email, pw) {
+  email = normEmail(email);
+  const dekRaw = crypto.getRandomValues(new Uint8Array(32)), salt = crypto.getRandomValues(new Uint8Array(16)), rsalt = crypto.getRandomValues(new Uint8Array(16));
+  const code = newRecoveryCode();
+  const wrap = {
+    salt: FV.s(b64(salt)), it: FV.i(CLOUD_ITER), wpw: FV.s(b64(await sealBytes(await kekFrom(pw, salt, CLOUD_ITER), dekRaw))),
+    rsalt: FV.s(b64(rsalt)), wrec: FV.s(b64(await sealBytes(await kekFrom(normCode(code), rsalt, REC_ITER), dekRaw)))
+  };
+  const j = await idt('signUp', { email, password: await authSecret(email, pw), returnSecureToken: true });
+  setTok(j);
+  S.sync = { uid: j.localId, email, dek: b64(dekRaw), rt: RT, wrap, rev: '', at: 0, verified: false };
+  await saveNow(true);
+  idt('sendOobCode', { requestType: 'VERIFY_EMAIL', idToken: TOKEN }).catch(() => {});
+  return code;
+}
+async function cloudChangePassword(curPw, newPw) {
+  const email = S.sync.email;
+  setTok(await idt('signInWithPassword', { email, password: await authSecret(email, curPw), returnSecureToken: true }));
+  const meta = await fsReq('GET', S.sync.uid);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const wrap = Object.assign({}, S.sync.wrap, { salt: FV.s(b64(salt)), it: FV.i(CLOUD_ITER), wpw: FV.s(b64(await sealBytes(await kekFrom(newPw, salt, CLOUD_ITER), unb64(S.sync.dek)))) });
+  setTok(await idt('update', { idToken: TOKEN, password: await authSecret(email, newPw), returnSecureToken: true })); // also signs out every other device
+  if (meta) await fsReq('PATCH', S.sync.uid, { fields: Object.assign({}, meta.fields, wrap) }, '?currentDocument.updateTime=' + encodeURIComponent(meta.updateTime));
+  S.sync.wrap = wrap; S.sync.needLogin = false; await saveNow(true);
+}
+async function cloudNewCode(pw) {
+  const email = S.sync.email;
+  setTok(await idt('signInWithPassword', { email, password: await authSecret(email, pw), returnSecureToken: true }));
+  const meta = await fsReq('GET', S.sync.uid);
+  const code = newRecoveryCode(), rsalt = crypto.getRandomValues(new Uint8Array(16));
+  const wrap = Object.assign({}, S.sync.wrap, { rsalt: FV.s(b64(rsalt)), wrec: FV.s(b64(await sealBytes(await kekFrom(normCode(code), rsalt, REC_ITER), unb64(S.sync.dek)))) });
+  if (meta) await fsReq('PATCH', S.sync.uid, { fields: Object.assign({}, meta.fields, wrap) }, '?currentDocument.updateTime=' + encodeURIComponent(meta.updateTime));
+  S.sync.wrap = wrap; await saveNow(true);
+  return code;
+}
+async function cloudDelete(pw) {
+  const email = S.sync.email;
+  setTok(await idt('signInWithPassword', { email, password: await authSecret(email, pw), returnSecureToken: true }));
+  const meta = await fsReq('GET', S.sync.uid);
+  if (meta) { const n = unf(meta).n || 1; await Promise.all(Array.from({ length: n + 2 }, (_, i) => fsReq('DELETE', `${S.sync.uid}/parts/p${i}`).catch(() => {}))); await fsReq('DELETE', S.sync.uid); }
+  await idt('delete', { idToken: TOKEN });
+  cloudForget();
+}
+function cloudForget() { S.sync = null; TOKEN = null; RT = null; clearTimeout(SYNC_T); SYNC_MSG = ''; }
+
+/* ---------- ACCOUNT SCREEN ---------- */
+let ACM = 'home', ACODE = '', ABUSY = false;
+const pwField = (id, label, ph = '') => `<label class="f">${label}<input type="password" id="${id}" autocomplete="${/new|pw1|pw2/i.test(id) ? 'new-password' : 'current-password'}" placeholder="${ph}"></label>`;
+function codeBox(code) {
+  return `<div class="card" style="border-color:var(--accent)"><h3><span class="ic">🔑</span>Your recovery code</h3>
+    <p class="small" style="margin-top:-4px">If you ever forget your password, this code is the <b>only</b> way to get your data back. We can't reset it for you, because we never see your data. Write it down or save it somewhere safe, like a password manager.</p>
+    <div class="rcode">${esc(code)}</div>
+    <div class="row"><button class="btn" id="rcCopy">Copy</button><button class="btn" id="rcSave">Save as file</button></div>
+    <label class="row small" style="margin-top:12px"><input type="checkbox" id="rcOk"> I saved my recovery code somewhere safe</label>
+    <button class="btn pri big" id="rcDone" style="margin-top:12px" disabled>Done</button></div>`;
+}
+function acctForm(kind) {
+  // kind: create | signin | forgot | reset   (shared by Settings and the first-run lock screen)
+  if (kind === 'create') return `
+    <label class="f">Email<input type="email" id="aEm" autocomplete="email" inputmode="email" placeholder="you@example.com"></label>
+    ${pwField('aPw1', 'Password (10+ characters)')}
+    <div class="meter"><i id="pwm"></i></div><div class="small muted" id="pwHint">Tip: use 3–4 random words, like <i>tiger-lamp-ocean-92</i>.</div>
+    ${pwField('aPw2', 'Repeat password')}
+    <label class="row small" style="margin-top:6px;align-items:flex-start;flex-wrap:nowrap"><input type="checkbox" id="aAgree" style="margin-top:2px"> <span>I understand my data is locked with my password. If I lose both my password and my recovery code, nobody can get my data back.</span></label>
+    <div class="err small" id="aErr"></div>
+    <button class="btn pri big" id="aGo">Create account</button>
+    <p class="small muted" style="text-align:center;margin-bottom:0">Tip: a private email that doesn't show your full name keeps you more anonymous.</p>`;
+  if (kind === 'signin') return `
+    <label class="f">Email<input type="email" id="aEm" autocomplete="email" inputmode="email"></label>
+    ${pwField('aPw', 'Password')}
+    <div class="err small" id="aErr"></div>
+    <button class="btn pri big" id="aGo">Sign in</button>
+    <div class="row between" style="margin-top:10px"><a href="#" data-acm="forgot">Forgot password?</a><a href="#" data-acm="reset">I already reset it</a></div>`;
+  if (kind === 'forgot') return `
+    <p class="small" style="margin-top:0">1. We'll email you a link to set a new password.<br>2. Come back here and tap <b>I already reset it</b>.<br>3. Enter your new password and your <b>recovery code</b> to unlock your data.</p>
+    <label class="f">Email<input type="email" id="aEm" autocomplete="email" inputmode="email"></label>
+    <div class="err small" id="aErr"></div>
+    <button class="btn pri big" id="aGo">Send reset email</button>
+    <div style="margin-top:10px"><a href="#" data-acm="reset">I already reset it →</a></div>`;
+  if (kind === 'reset') return `
+    <p class="small" style="margin-top:0">Enter the new password you just set, plus your recovery code.</p>
+    <label class="f">Email<input type="email" id="aEm" autocomplete="email" inputmode="email"></label>
+    ${pwField('aPw', 'New password')}
+    <label class="f" style="margin-top:8px">Recovery code<input type="text" id="aCode" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"></label>
+    <div class="err small" id="aErr"></div>
+    <button class="btn pri big" id="aGo">Unlock my data</button>`;
+  return '';
+}
+// Wire up the form; onDone(result) runs after success. Used on both screens.
+function bindAcctForm(kind, onDone, setMode) {
+  const err = m => { $('#aErr').textContent = m; buzz([30, 40, 30]); };
+  if (kind === 'create') {
+    const upd = () => { const p = $('#aPw1').value, s = pwScore(p), prob = pwProblems(p, $('#aEm').value); $('#pwm').style.width = (p ? (s + 1) * 20 : 0) + '%'; $('#pwm').style.background = ['var(--bad)', 'var(--bad)', 'var(--warn)', 'var(--good)', 'var(--good)'][s]; $('#pwHint').textContent = p ? (prob || ['Weak', 'Weak', 'Okay', 'Strong', 'Very strong'][s]) : 'Tip: use 3–4 random words, like tiger-lamp-ocean-92.'; };
+    $('#aPw1').oninput = upd; $('#aEm').oninput = upd;
+  }
+  $('#aGo').onclick = async () => {
+    if (ABUSY) return;
+    const email = ($('#aEm') || {}).value || '';
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return err('Enter a valid email.');
+    const btn = $('#aGo'), label = btn.textContent; ABUSY = true; btn.textContent = 'Working…'; btn.disabled = true;
+    try {
+      if (kind === 'create') {
+        const pw = $('#aPw1').value, prob = pwProblems(pw, email);
+        if (prob) throw new Error('!' + prob);
+        if (pw !== $('#aPw2').value) throw new Error("!The passwords don't match.");
+        if (!$('#aAgree').checked) throw new Error('!Please tick the box to confirm you understand.');
+        onDone({ code: await cloudCreate(email, pw) });
+      } else if (kind === 'signin') onDone(await cloudSignIn(email, $('#aPw').value));
+      else if (kind === 'forgot') { await idt('sendOobCode', { requestType: 'PASSWORD_RESET', email: normEmail(email) }).catch(e => { if (!/EMAIL_NOT_FOUND/.test(e.message)) throw e; }); toast('If that email has an account, a reset link is on its way'); setMode('reset'); }
+      else if (kind === 'reset') { if (pwProblems($('#aPw').value)) throw new Error('!' + pwProblems($('#aPw').value)); onDone(await cloudReset(email, $('#aPw').value, $('#aCode').value)); }
+    } catch (e) { err(e.message[0] === '!' ? e.message.slice(1) : errText(e)); }
+    finally { ABUSY = false; if (document.body.contains(btn)) { btn.textContent = label; btn.disabled = false; } }
+  };
+}
+function bindCodeBox(code, done) {
+  $('#rcCopy').onclick = () => navigator.clipboard.writeText(code).then(() => toast('Copied'), () => toast('Copy failed: write it down'));
+  $('#rcSave').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`Helm recovery code\n\n${code}\n\nKeep this private. You need it if you forget your password.\n`], { type: 'text/plain' })); a.download = 'helm-recovery-code.txt'; a.click(); };
+  $('#rcOk').onchange = e => { $('#rcDone').disabled = !e.target.checked; };
+  $('#rcDone').onclick = done;
+}
+function vAccount() {
+  if (!CLOUD_ON) return `<h2 class="ptitle">Account & backup</h2><div class="card"><p style="margin:0">Cloud backup isn't switched on for this copy of Helm yet. Your data is safe on this phone.</p></div>`;
+  const sy = S.sync;
+  if (ACODE) return `<h2 class="ptitle">Account & backup</h2>${codeBox(ACODE)}`;
+  if (!sy) {
+    if (ACM === 'home') return `<h2 class="ptitle">Account & backup</h2>
+      <div class="hero" style="padding:20px"><div style="font-size:30px">🔐</div><h2 style="font-size:22px;margin:6px 0">Keep your data forever, privately</h2>
+        <div class="small" style="opacity:.92">Back up and sync across phones with end-to-end encryption. Your data is locked on this phone before it's uploaded. Not even we can read it.</div></div>
+      <div class="card"><h3><span class="ic">🛡️</span>How it protects you</h3><ul class="small" style="margin:0;padding-left:18px;line-height:1.75">
+        <li>Your password never leaves this phone. Only a scrambled login code is sent.</li>
+        <li>Your data is encrypted (AES-256) before upload. The server only ever stores locked data.</li>
+        <li>A recovery code lets you get back in if you forget your password.</li>
+        <li>Changing your password signs out every other phone, for example a lost or stolen one.</li>
+        <li>Your PIN still locks the app on each phone.</li></ul></div>
+      <button class="btn pri big" data-acm="create">Create account</button>
+      <button class="btn big" data-acm="signin" style="margin-top:10px">I already have an account</button>`;
+    return `<h2 class="ptitle">${{ create: 'Create account', signin: 'Sign in', forgot: 'Reset password', reset: 'Unlock with recovery code' }[ACM]}</h2>
+      <div class="card">${acctForm(ACM)}</div><button class="btn" data-acm="home">← Back</button>`;
+  }
+  return `<h2 class="ptitle">Account & backup</h2>
+    <div class="card"><div class="row between" style="flex-wrap:nowrap"><div style="min-width:0"><div class="small muted">Signed in as</div><b style="overflow-wrap:anywhere">${esc(sy.email)}</b></div><span class="lockbadge">🔐 Encrypted</span></div>
+      <div class="stat" style="margin-top:12px;box-shadow:none"><div class="k">Backup</div><div style="font-weight:600" id="syncState">${esc(SYNC_MSG || (sy.needLogin ? 'Signed out: sign in again to keep backing up' : sy.verified ? '☁ ' + syncedAgo() : 'Verify your email to turn on backup'))}</div></div>
+      ${!sy.verified ? `<p class="small">We sent a link to <b>${esc(sy.email)}</b>. Tap it, then come back and tap <b>I've verified</b>. Check spam too.</p><div class="row"><button class="btn pri" id="acVer">I've verified</button><button class="btn" id="acResend">Resend email</button></div>` : ''}
+      ${sy.needLogin ? `<div class="card" style="margin-top:12px">${pwField('acRePw', 'Password')}<div class="err small" id="aErr"></div><button class="btn pri" id="acRe">Sign in again</button></div>` : ''}
+      <div class="row" style="margin-top:12px"><button class="btn" id="acSync">Back up now</button></div></div>
+    <div class="card"><h3><span class="ic">⚙️</span>Security</h3>
+      <details><summary>Change password</summary>${pwField('acCur', 'Current password')}${pwField('acNew', 'New password (10+ characters)')}<div class="err small" id="acPwErr"></div><button class="btn pri" id="acPwGo">Change password</button><p class="small muted">This signs out every other phone. Use it if a phone is lost or stolen.</p></details>
+      <details><summary>Make a new recovery code</summary>${pwField('acCodePw', 'Password')}<div class="err small" id="acCodeErr"></div><button class="btn" id="acCodeGo">Make new code</button><p class="small muted">Your old code stops working.</p></details>
+      <details><summary>Sign out of this phone</summary><p class="small">Your data stays on this phone, locked by your PIN, and in your encrypted backup.</p><button class="btn" id="acOut">Sign out</button></details>
+      <details><summary style="color:var(--bad)">Delete account & cloud backup</summary><p class="small">Deletes your account and the encrypted backup for good. Data on this phone stays.</p>${pwField('acDelPw', 'Password')}<div class="err small" id="acDelErr"></div><button class="btn danger" id="acDel">Delete forever</button></details>
+    </div>`;
+}
+AFTER.account = () => {
+  const setMode = m => { ACM = m; render(); };
+  on('[data-acm]', 'click', e => { e.preventDefault(); setMode(e.currentTarget.dataset.acm); });
+  if (ACODE) return bindCodeBox(ACODE, () => { ACODE = ''; ACM = 'home'; render(); syncNow(); });
+  if (!S.sync) {
+    if (ACM !== 'home') bindAcctForm(ACM, async res => {
+      if (res.code) { ACODE = res.code; render(); return; }
+      S = mergeState(S, res.R); S.sync = res.sync; migrate(); S.mt = Date.now(); await saveNow(true); ACM = 'home'; toast('Signed in. Your data is merged and backed up.'); render(); syncNow();
+    }, setMode);
+    return;
+  }
+  const busy = async (btn, errEl, fn) => { const l = btn.textContent; btn.disabled = true; btn.textContent = 'Working…'; try { await fn(); } catch (e) { if (errEl) errEl.textContent = e.message[0] === '!' ? e.message.slice(1) : errText(e); else toast(errText(e)); } finally { if (document.body.contains(btn)) { btn.disabled = false; btn.textContent = l; } } };
+  $('#acSync').onclick = () => syncNow(true);
+  if ($('#acVer')) $('#acVer').onclick = e => busy(e.currentTarget, null, async () => { TOKEN = null; await token(); if (!claims(TOKEN).email_verified) throw new Error('NOT_VERIFIED'); S.sync.verified = true; await saveNow(true); toast('✓ Email verified. Backing up…'); render(); syncNow(true); });
+  if ($('#acResend')) $('#acResend').onclick = e => busy(e.currentTarget, null, async () => { await idt('sendOobCode', { requestType: 'VERIFY_EMAIL', idToken: await token() }); toast('Sent. Check your inbox and spam'); });
+  if ($('#acRe')) $('#acRe').onclick = e => busy(e.currentTarget, $('#aErr'), async () => { const r = await cloudSignIn(S.sync.email, $('#acRePw').value); S = mergeState(S, r.R); S.sync = r.sync; await saveNow(true); toast('Signed in again'); render(); syncNow(); });
+  $('#acPwGo').onclick = e => busy(e.currentTarget, $('#acPwErr'), async () => { const p = $('#acNew').value; if (pwProblems(p, S.sync.email)) throw new Error('!' + pwProblems(p, S.sync.email)); await cloudChangePassword($('#acCur').value, p); toast('Password changed. Other phones are signed out.'); render(); });
+  $('#acCodeGo').onclick = e => busy(e.currentTarget, $('#acCodeErr'), async () => { ACODE = await cloudNewCode($('#acCodePw').value); render(); });
+  $('#acOut').onclick = async () => { if (!confirm('Sign out of your account on this phone?')) return; cloudForget(); await saveNow(true); ACM = 'home'; render(); toast('Signed out'); };
+  $('#acDel').onclick = e => { if (!confirm('Delete your account and cloud backup forever?')) return; busy(e.currentTarget, $('#acDelErr'), async () => { await cloudDelete($('#acDelPw').value); await saveNow(true); ACM = 'home'; render(); toast('Account deleted'); }); };
+};
+
+/* ---------- RESTORE ON A NEW PHONE (from the lock screen) ---------- */
+let LMODE = 'signin', RESTORED = null;
+function lockAcct(show) {
+  $('#lockAcct').classList.toggle('hidden', !show);
+  ['#pinDots', '#pad', '#pinErr', '#lockRestore', '#lockFoot'].forEach(s => $(s).classList.toggle('hidden', show));
+  if (!show) return;
+  $('#lockSub').textContent = { signin: 'Sign in to restore your data', forgot: 'Reset your password', reset: 'Unlock with your recovery code' }[LMODE];
+  $('#lockTitle').textContent = 'Restore';
+  $('#lockAcct').innerHTML = `<div style="text-align:left">${acctForm(LMODE)}</div><button class="btn" id="lockBack" style="margin-top:12px">← Back</button>`;
+  on('#lockAcct [data-acm]', 'click', e => { e.preventDefault(); LMODE = e.currentTarget.dataset.acm; lockAcct(true); });
+  bindAcctForm(LMODE, res => { RESTORED = res; S = res.R; S.sync = res.sync; migrate(); lockAcct(false); startPin('create'); $('#lockTitle').textContent = 'Welcome back'; $('#lockSub').textContent = 'Data restored. Choose a 4-digit PIN for this phone'; }, m => { LMODE = m; lockAcct(true); });
+  $('#lockBack').onclick = () => { LMODE = 'signin'; lockAcct(false); startPin('create'); };
+}
+
 /* ---------- SETTINGS ---------- */
 function vSettings() {
   return `
   <h2 class="ptitle">Settings</h2>
+  ${CLOUD_ON ? `<button class="acctrow" data-goto="account"><span class="ic" style="width:40px;height:40px;font-size:20px">${S.sync ? '☁' : '🔐'}</span><span style="flex:1;text-align:left;min-width:0"><b>${S.sync ? 'Account & backup' : 'Back up & sync your data'}</b><br><span class="small muted" style="overflow-wrap:anywhere">${S.sync ? esc(S.sync.email) + ' · ' + esc(SYNC_MSG || (S.sync.verified ? syncedAgo() : 'verify your email')) : 'End-to-end encrypted. Never lose your history.'}</span></span><span class="muted">›</span></button>` : ''}
   <div class="card"><h3>Profile</h3>
     <div class="grid2">
       <label class="f">Birth date<input type="date" id="pDob" value="${esc(S.profile.dob)}" max="${today()}"></label>
@@ -1170,7 +1557,7 @@ function vSettings() {
     <div class="row"><button class="btn" id="pExp">Download encrypted backup</button><label class="btn">Restore backup<input type="file" id="pImp" accept=".json,application/json" class="hidden"></label></div>
   </div>
   <div class="card"><h3>Where is my data?</h3>
-    <p class="small" style="margin:0">Only on this device, encrypted with AES-256 using a key made from your PIN. Helm has no servers, no accounts, no analytics and no ads, and the page is blocked from making any network connection. The coach runs on your phone. If you forget your PIN, nobody (including us) can recover your data.</p>
+    <p class="small" style="margin:0">On this phone, encrypted with AES-256 using a key made from your PIN. ${S.sync ? 'Your cloud backup is end-to-end encrypted: it is locked on this phone before upload, and only your password or recovery code can unlock it. Nobody else, including Google and the app maker, can read it.' : "If you don't create an account, nothing ever leaves this phone."} No analytics, no ads, no tracking. The coach runs on your phone.</p>
   </div>
   <button class="btn pri big" id="saveSet" style="margin-bottom:14px">Save changes</button>
   <div class="card"><h3>App version</h3>
@@ -1236,6 +1623,8 @@ function startPin(mode) {
   $('#lockTitle').textContent = mode === 'unlock' ? 'Helm' : 'Set your PIN';
   $('#forgotBtn').classList.toggle('hidden', !(mode === 'unlock' && has));
   $('#cancelPin').classList.toggle('hidden', mode !== 'change');
+  $('#lockAcct').classList.add('hidden'); ['#pinDots', '#pad', '#pinErr', '#lockFoot'].forEach(x => $(x).classList.remove('hidden'));
+  $('#lockRestore').classList.toggle('hidden', !(mode === 'create' && CLOUD_ON && !has && !RESTORED));
   $('#lock').classList.remove('hidden'); drawPin();
 }
 function shakePin() { const r = $('#pinDots'); r.classList.remove('shake'); void r.offsetWidth; r.classList.add('shake'); }
@@ -1275,8 +1664,9 @@ async function key(k) {
   await saveNow(); toast(PINMODE === 'change' ? 'PIN changed' : 'Your vault is ready'); unlocked();
 }
 $('#cancelPin').onclick = () => { if (KEY) unlocked(); };
-function unlocked() { BUSY = false; $('#pinErr').textContent = ''; $('#lock').classList.add('hidden'); PINBUF = ''; render(); }
-function lockNow() { if (!KEY) return; stopKegel(); if (PINMODE === 'change' && !$('#lock').classList.contains('hidden')) PINMODE = 'unlock'; clearTimeout(saveT); saveNow().then(() => { KEY = null; S = null; CHAT = []; $('#view').innerHTML = ''; startPin('unlock'); }); }
+$('#lockRestore').onclick = () => { LMODE = 'signin'; lockAcct(true); };
+function unlocked() { if (S && S.sync) { RT = S.sync.rt; setTimeout(() => syncNow(), 200); } BUSY = false; $('#pinErr').textContent = ''; $('#lock').classList.add('hidden'); PINBUF = ''; render(); }
+function lockNow() { if (!KEY) return; stopKegel(); clearTimeout(SYNC_T); if (PINMODE === 'change' && !$('#lock').classList.contains('hidden')) PINMODE = 'unlock'; clearTimeout(saveT); saveNow().then(() => { KEY = null; S = null; CHAT = []; TOKEN = null; RT = null; SYNC_MSG = ''; $('#view').innerHTML = ''; startPin('unlock'); }); }
 $('#lockNow').onclick = lockNow;
 $('#forgotBtn').onclick = () => {
   if (confirm('Your data is encrypted with your PIN and cannot be recovered without it. Delete everything and start fresh?') && prompt('Type DELETE to confirm') === 'DELETE') { localStorage.removeItem(STORE); location.reload(); }
@@ -1284,7 +1674,7 @@ $('#forgotBtn').onclick = () => {
 let taps = 0, tapT; $('#title').onclick = () => { taps++; clearTimeout(tapT); tapT = setTimeout(() => taps = 0, 600); if (taps >= 3) { taps = 0; lockNow(); } };
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { hiddenAt = Date.now(); if (KEY) saveNow(); if (KEY && S && S.settings.autolock === 0) lockNow(); }
+  if (document.hidden) { hiddenAt = Date.now(); if (KEY) { saveNow(); if (SYNC_T) { clearTimeout(SYNC_T); syncNow(); } } if (KEY && S && S.settings.autolock === 0) lockNow(); }
   else {
     if (KEY && S && Date.now() - hiddenAt > S.settings.autolock * 60000) lockNow();
     checkForUpdate();
