@@ -1,5 +1,5 @@
 // Offline cache only. This worker never sends your data anywhere.
-const VERSION = '1.5';
+const VERSION = '1.6';
 const CACHE = 'helm-' + VERSION;
 const FILES = ['./', './index.html', './manifest.webmanifest', './config.js', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png'];
 
