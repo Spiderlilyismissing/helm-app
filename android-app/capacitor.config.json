@@ -1,0 +1,17 @@
+{
+  "appId": "io.github.spiderlilyismissing.helm",
+  "appName": "Helm",
+  "webDir": "www",
+  "server": {
+    "url": "https://spiderlilyismissing.github.io/helm-app/",
+    "errorPath": "offline.html",
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#0b0d12"
+  },
+  "plugins": {
+    "LocalNotifications": { "smallIcon": "ic_stat_helm", "iconColor": "#7b74ff" }
+  }
+}
