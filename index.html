@@ -7,6 +7,15 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#0e1014">
+<meta name="color-scheme" content="dark light">
+<script>
+// Apply the saved theme before anything draws (theme choice is not health data, so it is stored unencrypted).
+(function () {
+  var t = localStorage.getItem('helm.theme') || 'system';
+  var dark = t === 'dark' || (t === 'system' && !(window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches));
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+})();
+</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -21,7 +30,16 @@
   --text:#e9ecf2; --muted:#9aa3b2; --faint:#6b7382;
   --accent:#4f8cff; --accent-ink:#0b1630;
   --good:#3fbf7f; --warn:#e3a13b; --bad:#ef5b5b;
-  --r:14px;
+  --r:14px; --bar:rgba(14,16,20,.94); --band:rgba(63,191,127,.10);
+  color-scheme:dark;
+}
+html[data-theme=light]{
+  --bg:#f4f5f8; --surface:#ffffff; --surface2:#eef0f4; --line:#dde1e8;
+  --text:#12151b; --muted:#566070; --faint:#7d8696;
+  --accent:#2563eb; --accent-ink:#ffffff;
+  --good:#16804c; --warn:#a8620b; --bad:#c93434;
+  --bar:rgba(255,255,255,.94); --band:rgba(22,128,76,.10);
+  color-scheme:light;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -31,13 +49,13 @@ h1,h2,h3{margin:0;font-weight:650;letter-spacing:-.01em}
 h2{font-size:18px} h3{font-size:15px}
 a{color:var(--accent)} a[href^="tel:"]{white-space:nowrap}
 .hidden{display:none!important}
-header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:6px;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:rgba(14,16,20,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:6px;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:var(--bar);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
 header h1{font-size:19px;flex:1;user-select:none}
 .ib{background:none;border:0;padding:8px;border-radius:10px;cursor:pointer;color:var(--muted);font-size:13px;display:flex;flex-direction:column;align-items:center;gap:2px}
 .ib svg{width:20px;height:20px}
 .ib:hover,.ib.on{color:var(--text);background:var(--surface)}
 main{max-width:720px;margin:0 auto;padding:14px}
-nav{position:fixed;bottom:0;left:0;right:0;z-index:5;display:flex;justify-content:space-around;background:rgba(14,16,20,.96);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:5;display:flex;justify-content:space-around;background:var(--bar);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
 nav button{flex:1;background:none;border:0;color:var(--faint);display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;padding:4px 0;cursor:pointer}
 nav button svg{width:22px;height:22px}
 nav button.on{color:var(--accent)}
@@ -46,8 +64,17 @@ nav button.on{color:var(--accent)}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .between{justify-content:space-between}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-@media (max-width:420px){.grid3{grid-template-columns:1fr 1fr}}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+@media (max-width:330px){.grid3{grid-template-columns:1fr 1fr}}
+.grid2 > *,.grid3 > *{min-width:0}
+.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--surface2);color:var(--text);border:1px solid var(--line);padding:9px 14px;border-radius:10px;z-index:60;font-size:14px;max-width:90vw;text-align:center;box-shadow:0 4px 18px rgba(0,0,0,.25)}
+.full{width:100%;margin-top:12px}
+.update{position:fixed;left:12px;right:12px;bottom:calc(80px + env(safe-area-inset-bottom));z-index:40;display:flex;align-items:center;gap:10px;justify-content:space-between;background:var(--surface);border:1px solid var(--accent);border-radius:12px;padding:10px 12px;box-shadow:0 4px 18px rgba(0,0,0,.25)}
+.li > div:first-child{min-width:0;overflow-wrap:anywhere}
+.li > .row,.li > .btn{flex-shrink:0;flex-wrap:nowrap}
+header h1{white-space:nowrap;min-width:0}
+#saveState{white-space:nowrap}
+@media (max-width:360px){header .ib{padding:7px}#saveState{display:none}}
 .muted{color:var(--muted)} .faint{color:var(--faint)} .small{font-size:13px}
 .btn{background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:9px 14px;cursor:pointer}
 .btn:hover{border-color:#3a4150}
@@ -55,24 +82,27 @@ nav button.on{color:var(--accent)}
 .btn.danger{color:var(--bad);border-color:#5a2a2a}
 .btn.sm{padding:5px 10px;font-size:13px}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
-input[type=text],input[type=number],input[type=date],input[type=password],input[type=tel],select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 10px;width:100%;color:var(--text)}
+input[type=text],input[type=number],input[type=date],input[type=password],input[type=tel],select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 10px;width:100%;min-width:0;max-width:100%;color:var(--text);font-size:16px}
+input[type=date]{-webkit-appearance:none;appearance:none;min-height:43px;display:block}
+input[type=date]::-webkit-date-and-time-value{text-align:left}
 textarea{min-height:64px;resize:vertical}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
 input[type=range]{width:100%;accent-color:var(--accent)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:6px 11px;font-size:13px;cursor:pointer}
 .chip.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
-.counter{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.counter{min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px}
 .counter .lab{font-size:12px;color:var(--muted)}
+.counter .lab{line-height:1.25;min-height:2.5em}
 .counter .val{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
 .counter .ctl{display:flex;gap:6px}
 .counter .ctl button{flex:1;height:36px;border-radius:9px;border:1px solid var(--line);background:var(--surface2);font-size:18px;cursor:pointer}
 .counter .ctl button.plus{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
-.slider{display:grid;grid-template-columns:90px 1fr 28px;align-items:center;gap:10px;margin:6px 0}
+.slider{display:grid;grid-template-columns:72px 1fr 26px;align-items:center;gap:10px;margin:6px 0}
 .slider span:last-child{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
-.stat{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.stat{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;min-width:0}
 .stat .k{font-size:12px;color:var(--muted)}
-.stat .v{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .v{font-size:21px;overflow-wrap:anywhere;font-weight:700;font-variant-numeric:tabular-nums}
 .stat .s{font-size:12px;color:var(--muted)}
 .badge{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid}
 .b-good{color:var(--good);border-color:rgba(63,191,127,.4)}
@@ -95,19 +125,19 @@ summary{cursor:pointer;font-weight:600}
 .chart .tip{position:absolute;pointer-events:none;background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-size:12px;white-space:nowrap;transform:translate(-50%,-110%);display:none}
 .chart text{fill:var(--faint);font-size:11px}
 /* lock */
-#lock{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px}
+#lock{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:calc(16px + env(safe-area-inset-top)) 24px calc(16px + env(safe-area-inset-bottom));overflow-y:auto}
 #lock .box{width:100%;max-width:340px;text-align:center}
 #lock h1{font-size:26px;margin:14px 0 4px}
-.pinrow{display:flex;justify-content:center;gap:10px;margin:18px 0}
+.pinrow{display:flex;justify-content:center;gap:10px;margin:min(18px,2.5vh) 0}
 .pinrow i{width:14px;height:14px;border-radius:50%;border:2px solid var(--faint)}
 .pinrow i.f{background:var(--accent);border-color:var(--accent)}
 .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.pad button{height:60px;border-radius:14px;border:1px solid var(--line);background:var(--surface);font-size:22px;cursor:pointer}
+.pad button{height:min(60px,8.5vh);color:var(--text);border-radius:14px;border:1px solid var(--line);background:var(--surface);font-size:22px;cursor:pointer}
 .pad button:active{background:var(--surface2)}
 .err{color:var(--bad);min-height:20px;font-size:14px}
 /* coach */
-.chat{display:flex;flex-direction:column;gap:8px;max-height:58vh;overflow:auto;padding:2px}
-.msg{max-width:88%;padding:10px 12px;border-radius:14px;white-space:pre-wrap}
+.chat{display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 380px);min-height:180px;overflow:auto;padding:2px}
+.msg{max-width:88%;padding:10px 12px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.me{align-self:flex-end;background:var(--accent);color:var(--accent-ink)}
 .msg.ai{align-self:flex-start;background:var(--surface2);border:1px solid var(--line)}
 .lockbadge{display:inline-flex;gap:6px;align-items:center;font-size:12px;color:var(--good)}
@@ -122,7 +152,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 <!-- LOCK SCREEN -->
 <div id="lock">
   <div class="box">
-    <svg width="64" height="64" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#171a21"/><circle cx="256" cy="256" r="150" fill="none" stroke="#4f8cff" stroke-width="28"/><path d="M256 136v240M136 256h240" stroke="#4f8cff" stroke-width="28" stroke-linecap="round"/><circle cx="256" cy="256" r="40" fill="#4f8cff"/></svg>
+    <svg width="64" height="64" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" style="fill:var(--surface)"/><circle cx="256" cy="256" r="150" fill="none" style="stroke:var(--accent)" stroke-width="28"/><path d="M256 136v240M136 256h240" style="stroke:var(--accent)" stroke-width="28" stroke-linecap="round"/><circle cx="256" cy="256" r="40" style="fill:var(--accent)"/></svg>
     <h1 id="lockTitle">Helm</h1>
     <div class="muted small" id="lockSub">Enter your PIN</div>
     <div class="pinrow" id="pinDots"></div>
@@ -130,6 +160,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
     <div class="pad" id="pad"></div>
     <p class="faint small" style="margin-top:18px">Everything is encrypted on this device with your PIN.<br>No account. No cloud. No tracking.</p>
     <button class="btn sm danger hidden" id="forgotBtn" style="margin-top:6px">Forgot PIN</button>
+    <button class="btn sm hidden" id="cancelPin" style="margin-top:6px">Cancel</button>
   </div>
 </div>
 
@@ -163,6 +194,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
    ========================================================= */
 
 const STORE = 'helm.vault.v1';
+const APP_VERSION = '1.2';
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -223,10 +255,15 @@ const fromW = v => v == null ? null : (imperial() ? v / 2.20462 : v);
 function day(d) {
   return S.days[d] || (S.days[d] = { ejac: 0, pee: 0, bowel: [], water: 0, alcohol: 0, mood: null, energy: null, libido: null, stress: null, sleep: null, mw: null, workout: '', wmin: null, sym: [], notes: '' });
 }
+function hasData(d) {
+  return !!d && (d.ejac || d.pee || d.bowel.length || d.water || d.alcohol || d.sleep != null || d.mood != null || d.energy != null || d.libido != null || d.stress != null || d.mw || d.workout || d.wmin != null || d.sym.length || d.notes);
+}
+function pruneDays() { for (const k in S.days) if (!hasData(S.days[k])) delete S.days[k]; }
 function toast(msg) {
+  document.querySelectorAll('.toast').forEach(x => x.remove());
   const t = document.createElement('div');
   t.textContent = msg;
-  t.style.cssText = 'position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#1f232c;border:1px solid #2a2f3a;padding:9px 14px;border-radius:10px;z-index:60;font-size:14px';
+  t.className = 'toast';
   document.body.appendChild(t); setTimeout(() => t.remove(), 1800);
 }
 
@@ -330,7 +367,7 @@ function lineChart(points, opt = {}) {
   const ticks = [y0, (y0 + y1) / 2, y1].map(v => Math.abs(y1 - y0) > 20 ? Math.round(v) : r1(v));
   const id = 'c' + uid();
   const path = points.map((p, i) => `${i ? 'L' : 'M'}${X(xs[i]).toFixed(1)},${Y(p.y).toFixed(1)}`).join('');
-  const band = opt.band ? `<rect x="${P.l}" width="${W - P.l - P.r}" y="${Y(Math.min(opt.band[1], y1))}" height="${Math.max(0, Y(Math.max(opt.band[0], y0)) - Y(Math.min(opt.band[1], y1)))}" fill="rgba(63,191,127,.09)"/>` : '';
+  const band = opt.band ? `<rect x="${P.l}" width="${W - P.l - P.r}" y="${Y(Math.min(opt.band[1], y1))}" height="${Math.max(0, Y(Math.max(opt.band[0], y0)) - Y(Math.min(opt.band[1], y1)))}" fill="var(--band)"/>` : '';
   const dots = points.length <= 40 ? points.map((p, i) => `<circle cx="${X(xs[i])}" cy="${Y(p.y)}" r="4" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/>`).join('') : '';
   const html = `<div class="chart" id="${id}"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opt.label || 'chart')}">
     ${ticks.map(t => `<line x1="${P.l}" x2="${W - P.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)" stroke-width="1"/><text x="${P.l - 6}" y="${Y(t) + 3}" text-anchor="end">${t}</text>`).join('')}
@@ -351,7 +388,7 @@ function lineChart(points, opt = {}) {
       const px = X(xs[bi]), py = Y(points[bi].y);
       xh.setAttribute('x1', px); xh.setAttribute('x2', px); xh.setAttribute('visibility', 'visible');
       hd.setAttribute('cx', px); hd.setAttribute('cy', py); hd.setAttribute('visibility', 'visible');
-      tip.style.display = 'block'; tip.style.left = (px / W * r.width) + 'px'; tip.style.top = (py / H * r.height) + 'px';
+      tip.style.display = 'block'; tip.style.left = Math.min(Math.max(px / W * r.width, 60), r.width - 60) + 'px'; tip.style.top = (py / H * r.height) + 'px';
       tip.textContent = `${shortDate(points[bi].x)} · ${r1(points[bi].y)}${opt.unit ? ' ' + opt.unit : ''}`;
     };
     const out = () => { tip.style.display = 'none'; xh.setAttribute('visibility', 'hidden'); hd.setAttribute('visibility', 'hidden'); };
@@ -453,7 +490,7 @@ document.addEventListener('click', e => { const g = e.target.closest('[data-goto
 function seriesOf(k, n) {
   const out = [];
   for (let i = n - 1; i >= 0; i--) {
-    const ds = addDays(today(), -i), d = S.days[ds]; if (!d) continue;
+    const ds = addDays(today(), -i), d = S.days[ds]; if (!hasData(d)) continue;
     let y = k === 'bowel' ? d.bowel.length : d[k];
     if (k === 'mw') y = d.mw === 'yes' ? 1 : d.mw === 'no' ? 0 : null;
     if (y != null) out.push({ x: ds, y });
@@ -467,7 +504,7 @@ function vTrends() {
     return `<div class="card"><div class="row between"><h3>${title}</h3><span class="small muted">${a == null ? '' : 'avg ' + r1(a) + (unit ? ' ' + unit : '')}</span></div>${lineChart(s, { unit, label: title, ...o })}</div>`;
   };
   const mw = seriesOf('mw', n), mwPct = mw.length ? Math.round(avg(mw.map(p => p.y)) * 100) : null;
-  const logged = Object.keys(S.days).filter(k => k >= addDays(today(), -n + 1)).length;
+  const logged = Object.keys(S.days).filter(k => k >= addDays(today(), -n + 1) && k <= today() && hasData(S.days[k])).length;
   const bw = S.body.filter(b => b.weight != null && b.date >= addDays(today(), -n + 1)).sort((a, b) => a.date < b.date ? -1 : 1).map(b => ({ x: b.date, y: r1(toW(b.weight)) }));
   return `
   <div class="row between" style="margin-bottom:12px"><h2>Trends</h2>
@@ -563,11 +600,11 @@ function vLabs() {
   <h2 style="margin-bottom:12px">Labs & vitamins</h2>
   <div class="card"><h3>Add a result</h3>
     <div class="grid2">
-      <label class="f">Test<select id="lK">${Object.entries(groups).map(([g, ks]) => `<optgroup label="${g}">${ks.map(k => `<option value="${k}">${LABS[k].n} (${LABS[k].u})</option>`).join('')}</optgroup>`).join('')}</select></label>
+      <label class="f" style="grid-column:1/-1">Test<select id="lK">${Object.entries(groups).map(([g, ks]) => `<optgroup label="${g}">${ks.map(k => `<option value="${k}">${LABS[k].n} (${LABS[k].u})</option>`).join('')}</optgroup>`).join('')}</select></label>
       <label class="f">Value<input type="number" step="any" id="lV"></label>
       <label class="f">Date of test<input type="date" id="lD" value="${today()}" max="${today()}"></label>
-      <div class="f"><span class="small muted">&nbsp;</span><button class="btn pri" id="lAdd">Save result</button></div>
     </div>
+    <button class="btn pri full" id="lAdd">Save result</button>
     <p class="faint small">Ranges are typical adult male values. Labs use different units and ranges; the range printed on your report always wins.</p>
   </div>
   ${Object.entries(groups).map(([g, ks]) => {
@@ -585,10 +622,10 @@ function vLabs() {
       <datalist id="medList">${[...new Set(S.meds.map(m => m.name))].map(n => `<option value="${esc(n)}">`).join('')}<option value="Vitamin D3"><option value="Creatine"><option value="Zinc"><option value="Magnesium"><option value="Omega-3"><option value="Ashwagandha"><option value="Testosterone (TRT)"></datalist>
       <label class="f">Dose<input type="text" id="mDo" placeholder="e.g. 4000 IU, 5 g, 100 mg"></label>
       <label class="f">Date<input type="date" id="mD" value="${today()}" max="${today()}"></label>
-      <div class="f"><span class="small muted">&nbsp;</span><button class="btn pri" id="mAdd">Log dose</button></div>
     </div>
+    <button class="btn pri full" id="mAdd">Log dose</button>
     <p class="faint small">On TRT or any hormone/steroid? Get hematocrit, estradiol, lipids, liver and PSA checked regularly with a doctor. Log them above so you can see the trend.</p>
-    <div class="list">${meds.map(m => `<div class="li"><div>${esc(m.name)} <span class="muted small">${esc(m.dose)}</span><div class="small faint">${esc(shortDate(m.date))}</div></div><div class="row"><button class="btn sm" data-again="${m.id}">Log again today</button><button class="btn sm" data-delm="${m.id}">✕</button></div></div>`).join('')}</div>
+    <div class="list">${meds.map(m => `<div class="li"><div>${esc(m.name)} <span class="muted small">${esc(m.dose)}</span><div class="small faint">${esc(shortDate(m.date))}</div></div><div class="row"><button class="btn sm" data-again="${m.id}">+ Today</button><button class="btn sm" data-delm="${m.id}">✕</button></div></div>`).join('')}</div>
   </div>`;
 }
 AFTER.labs = () => {
@@ -631,7 +668,7 @@ function vSex() {
       <datalist id="pList">${[...new Set(S.acts.map(a => a.who).filter(Boolean))].map(n => `<option value="${esc(n)}">`).join('')}</datalist>
       <label class="f">Protection<select id="aP">${['Condom', 'PrEP', 'Condom + PrEP', 'None', 'N/A'].map(o => `<option>${o}</option>`).join('')}</select></label>
       <label class="f">Erection quality<select id="aE"><option value="">–</option><option>Strong</option><option>OK</option><option>Weak</option><option>Couldn't</option></select></label>
-      <label class="f">Ejaculated?<select id="aEj"><option value="yes">Yes (adds to today's count)</option><option value="no">No</option></select></label>
+      <label class="f">Ejaculated?<select id="aEj"><option value="yes">Yes</option><option value="no">No</option></select></label>
     </div>
     <label class="f" style="margin-top:10px">Notes<input type="text" id="aN"></label>
     <div class="row" style="margin-top:12px"><button class="btn pri" id="aAdd">Save</button></div>
@@ -731,7 +768,7 @@ AFTER.help = () => {
 };
 
 /* ---------- COACH (on-device, rule-based) ---------- */
-function lastN(n) { const out = []; for (let i = 0; i < n; i++) { const ds = addDays(today(), -i); if (S.days[ds]) out.push([ds, S.days[ds]]); } return out; }
+function lastN(n) { const out = []; for (let i = 0; i < n; i++) { const ds = addDays(today(), -i); if (hasData(S.days[ds])) out.push([ds, S.days[ds]]); } return out; }
 function corr(pairs) {
   if (pairs.length < 6) return null;
   const mx = avg(pairs.map(p => p[0])), my = avg(pairs.map(p => p[1]));
@@ -808,9 +845,12 @@ function vSettings() {
     <div class="grid2">
       <label class="f">Birth date<input type="date" id="pDob" value="${esc(S.profile.dob)}" max="${today()}"></label>
       <label class="f">Height (${lenU()})<input type="number" step="0.1" id="pH" value="${S.profile.heightCm ? r1(toLen(S.profile.heightCm)) : ''}"></label>
-      <label class="f">Units<select id="pU"><option value="metric" ${!imperial() ? 'selected' : ''}>Metric (kg, cm)</option><option value="imperial" ${imperial() ? 'selected' : ''}>Imperial (lb, in)</option></select></label>
+      <label class="f">Units<select id="pU"><option value="metric" ${!imperial() ? 'selected' : ''}>kg / cm</option><option value="imperial" ${imperial() ? 'selected' : ''}>lb / in</option></select></label>
       <label class="f">Hotline country<select id="pR">${Object.entries(HOTLINES).map(([k, v]) => `<option value="${k}" ${S.settings.region === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label>
     </div></div>
+  <div class="card"><h3>Appearance</h3>
+    <div class="seg" id="themeSeg">${['system', 'light', 'dark'].map(t => `<button data-theme-set="${t}" class="${(localStorage.getItem('helm.theme') || 'system') === t ? 'on' : ''}">${{ system: 'Auto', light: '☀︎ Light', dark: '☾ Dark' }[t]}</button>`).join('')}</div>
+    <p class="small muted" style="margin-bottom:0">Auto follows your phone's setting.</p></div>
   <div class="card"><h3>Privacy</h3>
     <label class="f">Auto-lock when the app is hidden for<select id="pAL">${[[0, 'Immediately'], [1, '1 minute'], [5, '5 minutes'], [15, '15 minutes']].map(([v, n]) => `<option value="${v}" ${S.settings.autolock == v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <label class="row" style="margin-top:10px"><input type="checkbox" id="pHide" ${S.settings.hideSex ? 'checked' : ''}> Hide the Sexual tab (discreet mode)</label>
@@ -825,6 +865,8 @@ function vSettings() {
     <p class="small" style="margin:0">Only on this device, encrypted with AES-256 using a key made from your PIN. Helm has no servers, no accounts, no analytics and no ads, and the page is blocked from making any network connection. The coach runs on your phone. If you forget your PIN, nobody (including us) can recover your data.</p>
   </div>
   <button class="btn pri" id="saveSet" style="width:100%;padding:13px;font-size:16px;margin-bottom:12px">Save changes</button>
+  <div class="card"><h3>App version</h3>
+    <div class="row between"><span class="muted">Helm ${APP_VERSION}</span><button class="btn sm" id="pUpd">Check for updates</button></div></div>
   <div class="card"><h3>Danger zone</h3><button class="btn danger" id="pWipe">Delete all data</button></div>`;
 }
 AFTER.settings = () => {
@@ -836,6 +878,8 @@ AFTER.settings = () => {
   $('#pHide').onchange = e => { S.settings.hideSex = e.target.checked; save(); render(); };
   $('#pPin').onclick = () => startPin('change');
   $('#saveSet').onclick = saveClick;
+  on('[data-theme-set]', 'click', e => { setTheme(e.currentTarget.dataset.themeSet); render(); });
+  $('#pUpd').onclick = async () => { toast('Checking…'); const found = await checkForUpdate(true); if (!found) toast("You're on the latest version"); };
   $('#pDob').oninput = e => { S.profile.dob = e.target.value; save(); };
   $('#pH').oninput = e => { S.profile.heightCm = fromLen(num(e.target.value)); save(); };
   $('#pExp').onclick = async () => {
@@ -847,11 +891,15 @@ AFTER.settings = () => {
   $('#pImp').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try {
-      const v = JSON.parse(await f.text()), salt = unb64(v.salt), key = await deriveKey(PINCUR, salt);
-      const data = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.iv) }, key, unb64(v.ct))));
+      const v = JSON.parse(await f.text());
+      const open = async pin => JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.iv) }, await deriveKey(pin, unb64(v.salt)), unb64(v.ct))));
+      let data;
+      try { data = await open(PINCUR); }
+      catch { const other = prompt('This backup was made with a different PIN. Enter that PIN:'); if (!other) return; data = await open(other); }
       if (!confirm('Replace everything on this device with the backup?')) return;
-      S = data; SALT = salt; KEY = key; await saveNow(); toast('Backup restored'); render();
-    } catch { alert('Could not open that backup. It must be made with your current PIN.'); }
+      S = data; await saveNow(); toast('Backup restored. Your current PIN still unlocks it.'); render();
+    } catch { alert("Couldn't open that backup. Check the file and the PIN."); }
+    e.target.value = '';
   };
   $('#pWipe').onclick = () => {
     if (!confirm('Delete ALL Helm data on this device? This cannot be undone.')) return;
@@ -861,7 +909,7 @@ AFTER.settings = () => {
 };
 
 /* ---------- LOCK / PIN ---------- */
-let PINBUF = '', PINMODE = 'unlock', PINFIRST = '', PINCUR = '', FAILS = 0;
+let PINBUF = '', PINMODE = 'unlock', PINFIRST = '', PINCUR = '', FAILS = 0, BUSY = false;
 function drawPin() {
   $('#pinDots').innerHTML = Array.from({ length: 6 }, (_, i) => `<i class="${i < PINBUF.length ? 'f' : ''}"></i>`).join('');
 }
@@ -877,21 +925,33 @@ function startPin(mode) {
   $('#lockSub').textContent = mode === 'unlock' ? 'Enter your 6-digit PIN' : mode === 'change' ? 'Choose a new 6-digit PIN' : 'Create a 6-digit PIN to protect your data';
   $('#lockTitle').textContent = mode === 'unlock' ? 'Helm' : 'Set your PIN';
   $('#forgotBtn').classList.toggle('hidden', !(mode === 'unlock' && has));
+  $('#cancelPin').classList.toggle('hidden', mode !== 'change');
   $('#lock').classList.remove('hidden'); drawPin();
 }
+function checkWait() {
+  const until = +(localStorage.getItem('helm.wait') || 0), left = Math.ceil((until - Date.now()) / 1000);
+  if (left > 0) { $('#pad').style.pointerEvents = 'none'; $('#pad').style.opacity = '.4'; $('#pinErr').textContent = `Too many wrong tries. Wait ${left}s.`; setTimeout(checkWait, 1000); return true; }
+  $('#pad').style.pointerEvents = ''; $('#pad').style.opacity = ''; if (/Wait/.test($('#pinErr').textContent)) $('#pinErr').textContent = ''; return false;
+}
 async function key(k) {
+  if (PINMODE === 'unlock' && checkWait()) return;
   if (k === '⌫') { PINBUF = PINBUF.slice(0, -1); drawPin(); return; }
-  if (PINBUF.length >= 6) return;
+  if (PINBUF.length >= 6 || BUSY) return;
   PINBUF += k; drawPin();
   if (PINBUF.length < 6) return;
   const pin = PINBUF;
   if (PINMODE === 'unlock') {
-    $('#pinErr').textContent = 'Unlocking…';
+    $('#pinErr').textContent = 'Unlocking…'; BUSY = true;
     try {
       const v = JSON.parse(localStorage.getItem(STORE)); const salt = unb64(v.salt); const k2 = await deriveKey(pin, salt);
       S = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.iv) }, k2, unb64(v.ct))));
-      KEY = k2; SALT = salt; PINCUR = pin; FAILS = 0; unlocked();
-    } catch { FAILS++; PINBUF = ''; drawPin(); $('#pinErr').textContent = 'Wrong PIN'; if (FAILS >= 5) { $('#pinErr').textContent = 'Too many tries. Wait 30 seconds.'; $('#pad').style.pointerEvents = 'none'; setTimeout(() => { $('#pad').style.pointerEvents = ''; $('#pinErr').textContent = ''; FAILS = 3; }, 30000); } }
+      KEY = k2; SALT = salt; PINCUR = pin; FAILS = 0; localStorage.removeItem('helm.fails'); localStorage.removeItem('helm.wait'); pruneDays(); unlocked();
+    } catch {
+      FAILS = +(localStorage.getItem('helm.fails') || 0) + 1; localStorage.setItem('helm.fails', FAILS);
+      PINBUF = ''; drawPin(); $('#pinErr').textContent = 'Wrong PIN';
+      BUSY = false;
+      if (FAILS >= 5) { localStorage.setItem('helm.wait', Date.now() + 30000 * Math.pow(2, Math.min(FAILS - 5, 6))); checkWait(); }
+    }
     return;
   }
   // create / change
@@ -901,8 +961,9 @@ async function key(k) {
   if (!S) S = freshState();
   await saveNow(); toast(PINMODE === 'change' ? 'PIN changed' : 'Your vault is ready'); unlocked();
 }
-function unlocked() { $('#lock').classList.add('hidden'); PINBUF = ''; render(); }
-function lockNow() { if (!KEY) return; clearTimeout(saveT); saveNow().then(() => { KEY = null; S = null; CHAT = []; $('#view').innerHTML = ''; startPin('unlock'); }); }
+$('#cancelPin').onclick = () => { if (KEY) unlocked(); };
+function unlocked() { BUSY = false; $('#pinErr').textContent = ''; $('#lock').classList.add('hidden'); PINBUF = ''; render(); }
+function lockNow() { if (!KEY) return; if (PINMODE === 'change' && !$('#lock').classList.contains('hidden')) PINMODE = 'unlock'; clearTimeout(saveT); saveNow().then(() => { KEY = null; S = null; CHAT = []; $('#view').innerHTML = ''; startPin('unlock'); }); }
 $('#lockNow').onclick = lockNow;
 $('#forgotBtn').onclick = () => {
   if (confirm('Your data is encrypted with your PIN and cannot be recovered without it. Delete everything and start fresh?') && prompt('Type DELETE to confirm') === 'DELETE') { localStorage.removeItem(STORE); location.reload(); }
@@ -911,12 +972,48 @@ let taps = 0, tapT; $('#title').onclick = () => { taps++; clearTimeout(tapT); ta
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); if (KEY) saveNow(); if (KEY && S && S.settings.autolock === 0) lockNow(); }
-  else if (KEY && S && Date.now() - hiddenAt > S.settings.autolock * 60000) lockNow();
+  else {
+    if (KEY && S && Date.now() - hiddenAt > S.settings.autolock * 60000) lockNow();
+    checkForUpdate();
+  }
 });
 
 buildPad();
 startPin(localStorage.getItem(STORE) ? 'unlock' : 'create');
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+/* theme */
+function setTheme(t) {
+  localStorage.setItem('helm.theme', t);
+  const dark = t === 'dark' || (t === 'system' && !matchMedia('(prefers-color-scheme: light)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name=theme-color]').content = dark ? '#0e1014' : '#ffffff';
+}
+setTheme(localStorage.getItem('helm.theme') || 'system');
+matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => { if ((localStorage.getItem('helm.theme') || 'system') === 'system') setTheme('system'); });
+
+/* updates: check every time the app is opened or brought back, and apply right away */
+let SWREG = null, RELOADING = false;
+async function checkForUpdate(manual) {
+  if (!SWREG) return false;
+  try { await SWREG.update(); } catch { return false; }
+  const waiting = SWREG.waiting || SWREG.installing;
+  if (waiting) { offerUpdate(); return true; }
+  return false;
+}
+function offerUpdate() {
+  if (!KEY) { location.reload(); return; } // on the lock screen: nothing to lose, update now
+  if (document.querySelector('.update')) return;
+  const bar = document.createElement('div'); bar.className = 'update';
+  bar.innerHTML = '<span>A new version of Helm is ready.</span><button class="btn pri sm">Update</button>';
+  bar.querySelector('button').onclick = async () => { clearTimeout(saveT); await saveNow(); location.reload(); };
+  document.body.appendChild(bar);
+}
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    SWREG = reg;
+    reg.addEventListener('updatefound', () => { const w = reg.installing; w && w.addEventListener('statechange', () => { if (w.state === 'activated' && navigator.serviceWorker.controller) offerUpdate(); }); });
+    setInterval(() => checkForUpdate(), 30 * 60000);
+  }).catch(() => {});
+}
 </script>
 </body>
 </html>
