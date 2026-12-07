@@ -135,6 +135,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 
 <header>
   <h1 id="title">Helm</h1>
+  <span id="saveState" class="small" style="color:var(--good)"></span>
   <button class="ib" data-view="life" title="Life stages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
   <button class="ib" data-view="help" title="Hotlines & clinics"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg></button>
   <button class="ib" data-view="settings" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
@@ -186,9 +187,11 @@ async function saveNow() {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, KEY, enc.encode(JSON.stringify(S)));
   localStorage.setItem(STORE, JSON.stringify({ salt: b64(SALT), iv: b64(iv), ct: b64(ct) }));
+  const ss = document.getElementById('saveState'); if (ss) { ss.textContent = '✓ Saved'; ss.style.color = 'var(--good)'; }
 }
 let saveT = null;
-function save() { clearTimeout(saveT); saveT = setTimeout(saveNow, 250); }
+function save() { const ss = document.getElementById('saveState'); if (ss) { ss.textContent = 'Saving…'; ss.style.color = 'var(--muted)'; } clearTimeout(saveT); saveT = setTimeout(saveNow, 250); }
+async function saveClick() { clearTimeout(saveT); await saveNow(); toast('✓ All changes saved'); }
 
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -416,7 +419,9 @@ function vToday() {
   <div class="card"><h3>Symptoms</h3>
     <div class="chips">${SYMPTOMS.map(s => `<button class="chip ${d.sym.includes(s) ? 'on' : ''}" data-sym="${esc(s)}">${esc(s)}</button>`).join('')}</div>
     <label class="f" style="margin-top:12px">Private notes<textarea id="notes" placeholder="Only you can read this">${esc(d.notes)}</textarea></label>
-  </div>`;
+  </div>
+  <button class="btn pri" id="saveDay" style="width:100%;padding:13px;font-size:16px">Save changes</button>
+  <p class="faint small" style="text-align:center">Changes also save automatically as you go.</p>`;
 }
 AFTER.today = () => {
   const d = day(CUR);
@@ -436,10 +441,11 @@ AFTER.today = () => {
   on('[data-sl]', 'input', e => { const k = e.target.dataset.sl; d[k] = +e.target.value; $('#s_' + k).textContent = d[k]; save(); });
   on('[data-mw]', 'click', e => { const o = e.currentTarget.dataset.mw; d.mw = d.mw === o ? null : o; save(); render(); });
   on('[data-sym]', 'click', e => { const s = e.currentTarget.dataset.sym; d.sym = d.sym.includes(s) ? d.sym.filter(x => x !== s) : d.sym.concat(s); save(); render(); });
-  $('#sleep').onchange = e => { d.sleep = num(e.target.value); save(); };
+  $('#sleep').oninput = e => { d.sleep = num(e.target.value); save(); };
   $('#workout').onchange = e => { d.workout = e.target.value; save(); };
-  $('#wmin').onchange = e => { d.wmin = num(e.target.value); save(); };
+  $('#wmin').oninput = e => { d.wmin = num(e.target.value); save(); };
   $('#notes').oninput = e => { d.notes = e.target.value; save(); };
+  $('#saveDay').onclick = saveClick;
 };
 document.addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g) { e.preventDefault(); go(g.dataset.goto); } });
 
@@ -818,6 +824,7 @@ function vSettings() {
   <div class="card"><h3>Where is my data?</h3>
     <p class="small" style="margin:0">Only on this device, encrypted with AES-256 using a key made from your PIN. Helm has no servers, no accounts, no analytics and no ads, and the page is blocked from making any network connection. The coach runs on your phone. If you forget your PIN, nobody (including us) can recover your data.</p>
   </div>
+  <button class="btn pri" id="saveSet" style="width:100%;padding:13px;font-size:16px;margin-bottom:12px">Save changes</button>
   <div class="card"><h3>Danger zone</h3><button class="btn danger" id="pWipe">Delete all data</button></div>`;
 }
 AFTER.settings = () => {
@@ -828,6 +835,9 @@ AFTER.settings = () => {
   $('#pAL').onchange = e => { S.settings.autolock = +e.target.value; save(); };
   $('#pHide').onchange = e => { S.settings.hideSex = e.target.checked; save(); render(); };
   $('#pPin').onclick = () => startPin('change');
+  $('#saveSet').onclick = saveClick;
+  $('#pDob').oninput = e => { S.profile.dob = e.target.value; save(); };
+  $('#pH').oninput = e => { S.profile.heightCm = fromLen(num(e.target.value)); save(); };
   $('#pExp').onclick = async () => {
     await saveNow();
     const blob = new Blob([localStorage.getItem(STORE)], { type: 'application/json' });
