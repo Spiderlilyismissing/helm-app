@@ -72,9 +72,11 @@ header h1{font-size:20px;flex:1;user-select:none;display:flex;align-items:center
 @media (max-width:360px){.ib{width:34px}#saveState{display:none}}
 
 main{max-width:720px;margin:0 auto;padding:16px}
-main > *{animation:rise .28s ease both}
+main.enter > *{animation:rise .2s ease both}
 @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){main > *{animation:none}}
+@media (prefers-reduced-motion:reduce){main.enter > *{animation:none}}
+button,a,.chip,input,select,label{touch-action:manipulation}
+.card{content-visibility:auto;contain-intrinsic-size:auto 220px}
 main > h2,.ptitle{margin:4px 2px 14px!important}
 
 /* floating tab bar */
@@ -209,6 +211,30 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 .msg.ai{align-self:flex-start;background:var(--surface2);border-bottom-left-radius:6px}
 .lockbadge{display:inline-flex;gap:6px;align-items:center;font-size:12px;font-weight:600;color:var(--good);background:color-mix(in srgb,var(--good) 12%,transparent);padding:4px 10px;border-radius:999px}
 
+/* quick actions, notes, badges, kegel, print */
+.qa{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+.qa button{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:12px 6px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;font-weight:600;cursor:pointer;box-shadow:var(--shadow);color:var(--text)}
+.qa button span{font-size:22px}
+.qa button:active{transform:scale(.96)}
+.note{display:flex;gap:12px;align-items:flex-start;background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--accent2);border-radius:16px;padding:12px 14px;margin-bottom:14px;box-shadow:var(--shadow);font-size:14px}
+.note > span{font-size:20px;line-height:1.2}
+.badges{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.bdg{background:var(--surface2);border-radius:16px;padding:10px 6px;text-align:center;opacity:.55}
+.bdg.got{opacity:1;background:color-mix(in srgb,var(--accent) 12%,var(--surface2))}
+.bdg .be{font-size:24px}
+.bdg .bn{font-size:12px;font-weight:700;line-height:1.25;margin-top:2px}
+.bdg .bt{display:none}
+.korb{position:relative;width:220px;height:220px;margin:18px auto 8px;display:grid;place-items:center}
+.kring{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--accent) 55%,transparent),color-mix(in srgb,var(--accent2) 35%,transparent) 70%);transform:scale(.7);box-shadow:0 0 0 1px var(--line)}
+.kring.hold{box-shadow:0 0 50px var(--glow)}
+.ktxt{position:relative;display:flex;flex-direction:column;align-items:center}
+.ktxt b{font-size:26px} .ktxt span{color:var(--muted);font-variant-numeric:tabular-nums}
+@media print{
+  header,nav,.noprint,.update,.toast{display:none!important}
+  body{padding:0;background:#fff;color:#000} body::before{display:none}
+  .card{box-shadow:none;border:0;content-visibility:visible} main{padding:0}
+  .report td,.report th{color:#000;border-color:#ccc}
+}
 /* toast & update */
 .toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--surface);color:var(--text);border:1px solid var(--line);padding:10px 16px;border-radius:14px;z-index:60;font-size:14px;font-weight:600;max-width:90vw;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.25);animation:rise .2s ease}
 .update{position:fixed;left:12px;right:12px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:40;display:flex;align-items:center;gap:10px;justify-content:space-between;background:var(--surface);border:1px solid var(--accent);border-radius:16px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:560px;margin:0 auto}
@@ -261,14 +287,15 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
    ========================================================= */
 
 const STORE = 'helm.vault.v1';
-const APP_VERSION = '1.3';
+const APP_VERSION = '1.4';
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
-async function deriveKey(pin, salt) {
+const ITER = 150000;
+async function deriveKey(pin, salt, it = ITER) {
   const base = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 310000, hash: 'SHA-256' },
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: it, hash: 'SHA-256' },
     base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 let KEY = null, SALT = null, S = null;
@@ -278,15 +305,26 @@ function freshState() {
     v: 1,
     profile: { name: '', dob: '', heightCm: null },
     settings: { units: 'metric', autolock: 1, hideSex: false, region: 'ZA' },
-    days: {}, body: [], labs: [], meds: [], acts: [], tests: [], contacts: [], screen: {}
+    days: {}, body: [], labs: [], meds: [], acts: [], tests: [], contacts: [], screen: {},
+    kegel: [], mind: [], mindSkip: '', badges: null
   };
 }
+// Older saves and backups may miss newer fields: fill them in so nothing breaks.
+function migrate() {
+  const f = freshState();
+  for (const k in f) if (S[k] === undefined) S[k] = f[k];
+  S.settings = Object.assign(f.settings, S.settings);
+  S.profile = Object.assign(f.profile, S.profile);
+  if (S.badges === null) S.badges = earnedBadges().map(b => b.id); // don't celebrate old achievements
+}
+const buzz = (ms = 8) => { try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
 async function saveNow() {
   if (!KEY || !S) return;
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, KEY, enc.encode(JSON.stringify(S)));
-  localStorage.setItem(STORE, JSON.stringify({ salt: b64(SALT), iv: b64(iv), ct: b64(ct), len: (PINCUR || '').length || NEWLEN }));
+  localStorage.setItem(STORE, JSON.stringify({ salt: b64(SALT), iv: b64(iv), ct: b64(ct), len: (PINCUR || '').length || NEWLEN, it: ITER }));
   const ss = document.getElementById('saveState'); if (ss) { ss.textContent = '✓ Saved'; ss.style.color = 'var(--good)'; }
+  if (S.badges) { const fresh = earnedBadges().filter(b => !S.badges.includes(b.id)); if (fresh.length) { S.badges.push(...fresh.map(b => b.id)); toast(`🏆 Milestone unlocked: ${fresh[0].n}`); buzz([20, 40, 20]); saveT = setTimeout(saveNow, 50); } }
 }
 let saveT = null;
 function save() { const ss = document.getElementById('saveState'); if (ss) { ss.textContent = 'Saving…'; ss.style.color = 'var(--muted)'; } clearTimeout(saveT); saveT = setTimeout(saveNow, 250); }
@@ -359,6 +397,13 @@ const LABS = {
   alt:  { n: 'ALT (liver)', u: 'U/L', lo: 7, hi: 56, g: 'Blood & organs' },
   crea: { n: 'Creatinine (kidney)', u: 'mg/dL', lo: 0.7, hi: 1.3, g: 'Blood & organs', tip: 'Can read high in very muscular men or on creatine.' },
   psa:  { n: 'PSA (prostate)', u: 'ng/mL', lo: 0, hi: 4, g: 'Blood & organs' },
+  // Fertility: WHO 2021 lower reference limits (there's no upper limit)
+  semvol:  { n: 'Semen volume', u: 'mL', lo: 1.4, hi: Infinity, g: 'Fertility (semen analysis)', tip: 'FERT' },
+  semconc: { n: 'Sperm concentration', u: 'million/mL', lo: 16, hi: Infinity, g: 'Fertility (semen analysis)', tip: 'FERT' },
+  semtot:  { n: 'Total sperm count', u: 'million', lo: 39, hi: Infinity, g: 'Fertility (semen analysis)', tip: 'FERT' },
+  semmot:  { n: 'Total motility', u: '%', lo: 42, hi: Infinity, g: 'Fertility (semen analysis)', tip: 'FERT' },
+  semprog: { n: 'Progressive motility', u: '%', lo: 30, hi: Infinity, g: 'Fertility (semen analysis)', tip: 'FERT' },
+  semmorph:{ n: 'Normal forms (morphology)', u: '%', lo: 4, hi: Infinity, g: 'Fertility (semen analysis)', tip: 'FERT' },
   a1c:  { n: 'HbA1c (blood sugar)', u: '%', lo: 4, hi: 5.6, g: 'Heart & metabolism' },
   glu:  { n: 'Fasting glucose', u: 'mg/dL', lo: 70, hi: 99, g: 'Heart & metabolism' },
   ldl:  { n: 'LDL cholesterol', u: 'mg/dL', lo: 0, hi: 99, g: 'Heart & metabolism' },
@@ -470,15 +515,18 @@ function lineChart(points, opt = {}) {
 
 /* ---------- router ---------- */
 let VIEW = 'today', CUR = today(), TRANGE = 30, REGION = null, CHAT = [];
+let ENTER_T;
 function go(v) {
+  stopKegel();
   VIEW = v;
+  const m = $('#view'); m.classList.add('enter'); clearTimeout(ENTER_T); ENTER_T = setTimeout(() => m.classList.remove('enter'), 260);
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   render(); window.scrollTo(0, 0);
 }
 document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => go(b.dataset.view)));
 function render() {
   $('#navSex').classList.toggle('hidden', !!S.settings.hideSex);
-  const V = { today: vToday, trends: vTrends, body: vBody, labs: vLabs, sex: vSex, coach: vCoach, life: vLife, help: vHelp, settings: vSettings };
+  const V = { kegel: vKegel, report: vReport, today: vToday, trends: vTrends, body: vBody, labs: vLabs, sex: vSex, coach: vCoach, life: vLife, help: vHelp, settings: vSettings };
   $('#view').innerHTML = (V[VIEW] || vToday)();
   (AFTER[VIEW] || (() => {}))();
 }
@@ -486,8 +534,47 @@ const AFTER = {};
 const on = (sel, ev, fn) => document.querySelectorAll(sel).forEach(el => el.addEventListener(ev, fn));
 
 /* ---------- TODAY ---------- */
+function bestStreak(test) {
+  const ds = Object.keys(S.days).filter(k => test(S.days[k])).sort(); let best = 0, cur = 0, prev = null;
+  ds.forEach(k => { cur = prev && addDays(prev, 1) === k ? cur + 1 : 1; best = Math.max(best, cur); prev = k; }); return best;
+}
+const BADGES = [
+  { id: 'first', e: '🌱', n: 'First check-in', t: 'You started. Most men never do.', ok: () => Object.values(S.days).some(hasData) },
+  { id: 's3', e: '🔥', n: '3-day streak', t: 'Three days in a row.', ok: () => bestStreak(hasData) >= 3 },
+  { id: 's7', e: '⚡', n: '7-day streak', t: 'A full week of showing up.', ok: () => bestStreak(hasData) >= 7 },
+  { id: 's30', e: '🏆', n: '30-day streak', t: 'A month. This is a habit now.', ok: () => bestStreak(hasData) >= 30 },
+  { id: 'sleep', e: '😴', n: 'Sleep king', t: '7 nights in a row with 7h+ sleep.', ok: () => bestStreak(d => d.sleep >= 7) >= 7 },
+  { id: 'water', e: '💧', n: 'Hydrated', t: '8 glasses of water in a day.', ok: () => Object.values(S.days).some(d => d.water >= 8) },
+  { id: 'lab', e: '🧪', n: 'Know your numbers', t: 'Logged your first blood test.', ok: () => S.labs.length > 0 },
+  { id: 'sti', e: '🛡️', n: 'Tested & responsible', t: 'Logged an STI test.', ok: () => S.tests.length > 0 },
+  { id: 'kegel', e: '💪', n: 'Pelvic power', t: '10 Kegel sessions done.', ok: () => (S.kegel || []).length >= 10 },
+  { id: 'mind', e: '🫶', n: 'Checked in with yourself', t: 'Did a mind check-in.', ok: () => (S.mind || []).length > 0 },
+  { id: 'body', e: '📏', n: 'Baseline set', t: 'Logged your first body measurement.', ok: () => S.body.length > 0 },
+  { id: 'doc', e: '🩺', n: 'Doctor-ready', t: 'Marked 3 age checkups done.', ok: () => Object.keys(S.screen).length >= 3 }
+];
+function earnedBadges() { return BADGES.filter(b => { try { return b.ok(); } catch { return false; } }); }
 function greeting() { const h = new Date().getHours(); return h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; }
 function streak() { let n = 0, ds = today(); if (!hasData(S.days[ds])) ds = addDays(ds, -1); while (hasData(S.days[ds])) { n++; ds = addDays(ds, -1); } return n; }
+function todayNote() {
+  const st = streak(), pool = insights().filter(x => !/^Nothing stands out|^Log a few days/.test(x));
+  let msg;
+  if (st >= 3 && (new Date().getDate() % 2 || !pool.length)) msg = `You've shown up ${st} days in a row. Most men never track their health at all, and you're doing it. That's how things change.`;
+  else if (pool.length) msg = pool[new Date().getDate() % pool.length];
+  else msg = st ? 'Nice, you checked in today. Small daily notes add up to a clear picture for you and your doctor.' : 'Log anything at all today: one tap is enough to start building your picture.';
+  return `<div class="note"><span>💡</span><div>${esc(msg)}</div></div>`;
+}
+const PHQ = ['Little interest or pleasure in doing things', 'Feeling down, depressed or hopeless'];
+const PHQ_A = ['Not at all', 'Several days', 'More than half the days', 'Nearly every day'];
+let MIND_OPEN = false;
+function mindCard() {
+  const last = (S.mind || []).slice(-1)[0];
+  const due = !last || last.date <= addDays(today(), -7);
+  if (!MIND_OPEN && (!due || S.mindSkip === today())) return '';
+  return `<div class="card" id="mindCard"><h3><span class="ic">🫶</span>How are you, really?</h3>
+    <p class="small muted" style="margin-top:-4px">A private 2-question check-in. Over the last 2 weeks, how often have you had…</p>
+    ${PHQ.map((q, i) => `<div style="margin:12px 0 6px;font-weight:600">${q}</div><div class="chips">${PHQ_A.map((a, j) => `<button class="chip" data-phq="${i}" data-v="${j}">${a}</button>`).join('')}</div>`).join('')}
+    <div class="row" style="margin-top:14px"><button class="btn pri" id="mindSave">Done</button><button class="btn" id="mindSkip">Not now</button></div></div>`;
+}
 function vToday() {
   const d = day(CUR), isToday = CUR === today();
   const red = d.sym.filter(s => RED_FLAGS.includes(s));
@@ -508,6 +595,13 @@ function vToday() {
     </div>
   </div>
   ${red.length ? `<div class="alert bad"><b>See a doctor about: ${red.map(esc).join(', ')}.</b><br><span class="small">These need checking soon. Chest pain, or an erection lasting more than 4 hours, is an emergency. <a href="#" data-goto="help">Hotlines & clinics</a></span></div>` : ''}
+  <div class="qa">
+    <button data-goto="kegel"><span>🧘</span>Kegel trainer</button>
+    <button data-goto="report"><span>📝</span>Doctor summary</button>
+    <button id="qaMind"><span>🫶</span>Mind check-in</button>
+  </div>
+  ${isToday ? todayNote() : ''}
+  ${isToday ? mindCard() : ''}
   <div class="card"><h3><span class="ic">📊</span>Counts</h3>
     <div class="grid3">
       ${counter('ejac', 'Ejaculations', '💦')}${counter('pee', 'Urinations', '🚻')}${counter('bowel', 'Bowel movements', '🧻')}
@@ -545,7 +639,7 @@ AFTER.today = () => {
   on('[data-inc]', 'click', e => {
     const k = e.currentTarget.dataset.inc;
     if (k === 'bowel') { $('#bristolBox').classList.remove('hidden'); return; }
-    d[k] = (d[k] || 0) + 1; $('#v_' + k).textContent = d[k]; save();
+    buzz(); d[k] = (d[k] || 0) + 1; $('#v_' + k).textContent = d[k]; save();
   });
   on('[data-dec]', 'click', e => {
     const k = e.currentTarget.dataset.dec;
@@ -554,13 +648,27 @@ AFTER.today = () => {
   });
   on('[data-bristol]', 'click', e => { d.bowel.push(+e.currentTarget.dataset.bristol); save(); render(); });
   on('[data-sl]', 'input', e => { const k = e.target.dataset.sl; d[k] = +e.target.value; $('#s_' + k).textContent = d[k]; e.target.classList.remove('unset'); e.target.style.setProperty('--p', (d[k] - 1) / 9 * 100 + '%'); if (k === 'libido') $('#g_libido').textContent = d[k]; save(); });
-  on('[data-mw]', 'click', e => { const o = e.currentTarget.dataset.mw; d.mw = d.mw === o ? null : o; save(); render(); });
-  on('[data-sym]', 'click', e => { const s = e.currentTarget.dataset.sym; d.sym = d.sym.includes(s) ? d.sym.filter(x => x !== s) : d.sym.concat(s); save(); render(); });
+  on('[data-mw]', 'click', e => { buzz(); const o = e.currentTarget.dataset.mw; d.mw = d.mw === o ? null : o; document.querySelectorAll('[data-mw]').forEach(b => b.classList.toggle('on', b.dataset.mw === d.mw)); save(); });
+  on('[data-sym]', 'click', e => { buzz(); const s = e.currentTarget.dataset.sym; d.sym = d.sym.includes(s) ? d.sym.filter(x => x !== s) : d.sym.concat(s); e.currentTarget.classList.toggle('on', d.sym.includes(s)); save(); if (RED_FLAGS.includes(s)) { const y = scrollY; render(); scrollTo(0, y); } });
   $('#sleep').oninput = e => { d.sleep = num(e.target.value); $('#g_sleep').textContent = d.sleep == null ? '–' : d.sleep + 'h'; save(); };
   $('#workout').onchange = e => { d.workout = e.target.value; save(); };
   $('#wmin').oninput = e => { d.wmin = num(e.target.value); save(); };
   $('#notes').oninput = e => { d.notes = e.target.value; save(); };
   $('#saveDay').onclick = saveClick;
+  $('#qaMind').onclick = () => { MIND_OPEN = true; render(); $('#mindCard').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+  if ($('#mindCard')) {
+    const ans = [null, null];
+    on('[data-phq]', 'click', e => { buzz(); const b = e.currentTarget, i = +b.dataset.phq; ans[i] = +b.dataset.v; document.querySelectorAll(`[data-phq="${i}"]`).forEach(x => x.classList.toggle('on', x === b)); });
+    $('#mindSkip').onclick = () => { S.mindSkip = today(); MIND_OPEN = false; save(); render(); };
+    $('#mindSave').onclick = () => {
+      if (ans.includes(null)) return toast('Pick an answer for both');
+      const score = ans[0] + ans[1]; S.mind.push({ date: today(), score }); MIND_OPEN = false; save();
+      const H = HOTLINES[S.settings.region || 'ZA'];
+      $('#mindCard').outerHTML = score >= 3
+        ? `<div class="card" style="border-color:color-mix(in srgb,var(--accent) 40%,transparent)"><h3><span class="ic">🫶</span>Thanks for being honest</h3><p style="margin-top:0">That sounds heavy, and you're not the only one. 1 in 5 men go through this, and most never say it out loud. You don't have to fix it alone.</p><p class="small muted">Talking helps: a friend, your doctor, or a free helpline. ${H.items.slice(1, 3).map(i => `<br>• ${esc(i[0])}: <b>${esc(i[1])}</b>`).join('')}</p><button class="btn pri" data-goto="help">See all hotlines</button></div>`
+        : `<div class="note"><span>💪</span><div>Thanks for checking in with yourself. Doing that takes more strength than people think. See you next week.</div></div>`;
+    };
+  }
 };
 document.addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g) { e.preventDefault(); go(g.dataset.goto); } });
 
@@ -592,6 +700,8 @@ function vTrends() {
     <div class="stat"><div class="k">Morning erections</div><div class="v">${mwPct == null ? '–' : mwPct + '%'}</div><div class="s">of logged mornings</div></div>
     <div class="stat"><div class="k">Ejaculations</div><div class="v">${seriesOf('ejac', n).reduce((a, p) => a + p.y, 0)}</div><div class="s">total</div></div>
   </div>
+  <div class="card"><h3><span class="ic">🏅</span>Milestones <span class="small muted" style="margin-left:auto">${earnedBadges().length}/${BADGES.length}</span></h3>
+    <div class="badges">${BADGES.map(b => { const got = (S.badges || []).includes(b.id) || b.ok(); return `<div class="bdg ${got ? 'got' : ''}" title="${esc(b.t)}"><div class="be">${got ? b.e : '🔒'}</div><div class="bn">${esc(b.n)}</div><div class="bt">${esc(b.t)}</div></div>`; }).join('')}</div></div>
   ${block('libido', 'Libido', '/10', { min: 0, max: 10 })}
   ${block('energy', 'Energy', '/10', { min: 0, max: 10 })}
   ${block('mood', 'Mood', '/10', { min: 0, max: 10 })}
@@ -663,6 +773,26 @@ AFTER.body = () => {
 
 /* ---------- LABS & SUPPLEMENTS ---------- */
 let LAB_OPEN = null;
+const SITES = ['Glute L', 'Glute R', 'Ventroglute L', 'Ventroglute R', 'Delt L', 'Delt R', 'Quad L', 'Quad R', 'Belly (subQ) L', 'Belly (subQ) R'];
+function nextSite() {
+  const used = S.meds.filter(m => m.site);
+  if (!used.length) return '';
+  const last = {}; used.forEach(m => { if (!last[m.site] || m.date > last[m.site]) last[m.site] = m.date; });
+  const pool = SITES.filter(x => used.some(m => m.site.split(' ')[0] === x.split(' ')[0])); // rotate within the areas you use
+  return (pool.length ? pool : SITES).slice().sort((a, b) => (last[a] || '') < (last[b] || '') ? -1 : 1)[0];
+}
+function injCard() {
+  const inj = S.meds.filter(m => m.site).sort((a, b) => a.date < b.date ? 1 : -1);
+  if (!inj.length) return '';
+  const l = inj[0], days = Math.round((new Date(today()) - new Date(l.date)) / 864e5);
+  return `<div class="card"><h3><span class="ic">💉</span>Injection tracker</h3>
+    <div class="grid2"><div class="stat"><div class="k">Last shot</div><div class="v" style="font-size:18px">${days === 0 ? 'Today' : days + ' day' + (days === 1 ? '' : 's') + ' ago'}</div><div class="s">${esc(l.site)} · ${esc(l.name)}</div></div>
+    <div class="stat"><div class="k">Next site</div><div class="v" style="font-size:18px">${esc(nextSite())}</div><div class="s">least recently used</div></div></div>
+    <p class="small muted" style="margin-bottom:0">Rotating sites prevents lumps, scar tissue and pain. Use a new needle every time and never share.</p></div>`;
+}
+const rng = L => L.hi === Infinity ? `≥ ${L.lo}` : `${L.lo}–${L.hi}`;
+function daysSinceEjac() { for (let i = 0; i < 60; i++) { const d = S.days[addDays(today(), -i)]; if (d && d.ejac) return i; } return null; }
+function fertTip() { const n = daysSinceEjac(); return `Last ejaculation logged: ${n == null ? 'none in 60 days' : n === 0 ? 'today' : n + ' day' + (n === 1 ? '' : 's') + ' ago'}. For a semen test, wait 2–7 days. Heat (saunas, hot baths, laptop on lap), smoking, heavy drinking, steroids and TRT lower sperm. TRT can stop sperm production completely, so tell your doctor if you're trying for a baby.`; }
 function labStatus(k, v) {
   const L = LABS[k]; if (!L) return '';
   if (v < L.lo) return `<span class="badge b-warn">↓ Low</span>`;
@@ -689,16 +819,18 @@ function vLabs() {
     const have = ks.filter(hasAny); if (!have.length) return '';
     return `<div class="card"><h3>${g}</h3><div class="list">${have.map(k => {
       const L = LABS[k], all = S.labs.filter(l => l.k === k).sort((a, b) => a.date < b.date ? -1 : 1), last = all[all.length - 1];
-      return `<div><div class="li" style="cursor:pointer" data-lo="${k}"><div><div>${L.n}</div><div class="small faint">${L.lo}–${L.hi} ${L.u} · ${esc(shortDate(last.date))}</div></div><div style="text-align:right"><b>${last.v}</b> <span class="small muted">${L.u}</span><br>${labStatus(k, last.v)}</div></div>
-      ${LAB_OPEN === k ? `<div style="padding-bottom:10px">${lineChart(all.map(l => ({ x: l.date, y: l.v })), { unit: L.u, band: [L.lo, L.hi], label: L.n })}${L.tip ? `<p class="small muted">${L.tip}</p>` : ''}<div class="chips">${all.slice().reverse().map(l => `<span class="chip">${esc(shortDate(l.date))}: ${l.v} <a href="#" data-dell="${l.id}" style="margin-left:4px">✕</a></span>`).join('')}</div></div>` : ''}</div>`;
+      return `<div><div class="li" style="cursor:pointer" data-lo="${k}"><div><div>${L.n}</div><div class="small faint">${rng(L)} ${L.u} · ${esc(shortDate(last.date))}</div></div><div style="text-align:right"><b>${last.v}</b> <span class="small muted">${L.u}</span><br>${labStatus(k, last.v)}</div></div>
+      ${LAB_OPEN === k ? `<div style="padding-bottom:10px">${lineChart(all.map(l => ({ x: l.date, y: l.v })), { unit: L.u, band: [L.lo, L.hi === Infinity ? Math.max(...all.map(l => l.v), L.lo) * 1.15 : L.hi], label: L.n })}${L.tip ? `<p class="small muted">${L.tip === 'FERT' ? fertTip() : L.tip}</p>` : ''}<div class="chips">${all.slice().reverse().map(l => `<span class="chip">${esc(shortDate(l.date))}: ${l.v} <a href="#" data-dell="${l.id}" style="margin-left:4px">✕</a></span>`).join('')}</div></div>` : ''}</div>`;
     }).join('')}</div></div>`;
   }).join('')}
   ${S.labs.length ? '' : '<p class="faint small">No results yet. Ask for a "male hormone panel" plus vitamin D, B12, ferritin and a full blood count. Test in the morning, fasting.</p>'}
+  ${injCard()}
   <div class="card"><h3>Supplements, meds & TRT</h3>
     <div class="grid2">
       <label class="f">Name<input type="text" id="mN" list="medList" placeholder="e.g. Vitamin D3, creatine, TRT"></label>
       <datalist id="medList">${[...new Set(S.meds.map(m => m.name))].map(n => `<option value="${esc(n)}">`).join('')}<option value="Vitamin D3"><option value="Creatine"><option value="Zinc"><option value="Magnesium"><option value="Omega-3"><option value="Ashwagandha"><option value="Testosterone (TRT)"></datalist>
       <label class="f">Dose<input type="text" id="mDo" placeholder="e.g. 4000 IU, 5 g, 100 mg"></label>
+      <label class="f">Injection site<select id="mSite"><option value="">Not an injection</option>${SITES.map(x => `<option ${x === nextSite() ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
       <label class="f">Date<input type="date" id="mD" value="${today()}" max="${today()}"></label>
     </div>
     <button class="btn pri full" id="mAdd">Log dose</button>
@@ -710,7 +842,7 @@ AFTER.labs = () => {
   $('#lAdd').onclick = () => { const v = num($('#lV').value); if (v == null) return toast('Enter a value'); S.labs.push({ id: uid(), k: $('#lK').value, v, date: $('#lD').value || today() }); LAB_OPEN = $('#lK').value; save(); toast('Saved'); render(); };
   on('[data-lo]', 'click', e => { const k = e.currentTarget.dataset.lo; LAB_OPEN = LAB_OPEN === k ? null : k; render(); });
   on('[data-dell]', 'click', e => { e.preventDefault(); e.stopPropagation(); S.labs = S.labs.filter(l => l.id !== e.currentTarget.dataset.dell); save(); render(); });
-  $('#mAdd').onclick = () => { const n = $('#mN').value.trim(); if (!n) return toast('Enter a name'); S.meds.push({ id: uid(), name: n, dose: $('#mDo').value.trim(), date: $('#mD').value || today() }); save(); render(); };
+  $('#mAdd').onclick = () => { const n = $('#mN').value.trim(); if (!n) return toast('Enter a name'); S.meds.push({ id: uid(), name: n, dose: $('#mDo').value.trim(), site: $('#mSite').value, date: $('#mD').value || today() }); buzz(); save(); render(); };
   on('[data-again]', 'click', e => { const m = S.meds.find(x => x.id === e.currentTarget.dataset.again); S.meds.push({ ...m, id: uid(), date: today() }); save(); toast('Logged'); render(); });
   on('[data-delm]', 'click', e => { S.meds = S.meds.filter(x => x.id !== e.currentTarget.dataset.delm); save(); render(); });
 };
@@ -773,7 +905,7 @@ AFTER.sex = () => {
     save(); toast('Saved'); render();
   };
   on('[data-dela]', 'click', e => { S.acts = S.acts.filter(x => x.id !== e.currentTarget.dataset.dela); save(); render(); });
-  on('[data-tt]', 'click', e => e.currentTarget.classList.toggle('on'));
+  on('[data-tt]', 'click', e => { buzz(); e.currentTarget.classList.toggle('on'); });
   $('#tAdd').onclick = () => { const types = [...document.querySelectorAll('[data-tt].on')].map(b => b.dataset.tt); S.tests.push({ id: uid(), date: $('#tD').value || today(), result: $('#tR').value, types }); save(); toast('Saved'); render(); };
   on('[data-delt]', 'click', e => { S.tests = S.tests.filter(x => x.id !== e.currentTarget.dataset.delt); save(); render(); });
 };
@@ -865,7 +997,7 @@ function insights() {
   const pee = avg(d7.filter(([, d]) => d.pee).map(([, d]) => d.pee));
   if (pee != null && pee > 8) out.push(`You pee about ${r1(pee)} times a day. Over 8 can come from lots of fluid or caffeine, but it can also be a sign of diabetes or prostate issues. Worth a check if it continues.`);
   const bow = d7.reduce((a, [, d]) => a + d.bowel.length, 0), types = d7.flatMap(([, d]) => d.bowel).filter(Boolean);
-  if (d7.length >= 5 && bow < 3) out.push(`Only ${bow} bowel movement${bow === 1 ? '' : 's'} logged this week. Under 3 a week counts as constipation. Try more water, fibre and walking.`);
+  if (d7.length >= 5 && bow < 3 && d30.some(([, d]) => d.bowel.length) ) out.push(`${bow ? 'Only ' + bow : 'No'} bowel movement${bow === 1 ? '' : 's'} logged this week. Under 3 a week counts as constipation. Try more water, fibre and walking.`);
   if (types.length >= 3 && avg(types) <= 2.3) out.push('Your stools are mostly type 1–2 (hard). More water and fibre should help.');
   if (types.length >= 3 && avg(types) >= 6) out.push('Your stools are mostly type 6–7 (loose). If this lasts over 2 weeks or you see blood, see a doctor.');
   const lib = avg(d7.filter(([, d]) => d.libido != null).map(([, d]) => d.libido)), lib0 = avg(d30.slice(7).filter(([, d]) => d.libido != null).map(([, d]) => d.libido));
@@ -876,6 +1008,8 @@ function insights() {
   const labsOut = Object.keys(LABS).map(k => { const l = S.labs.filter(x => x.k === k).sort((a, b) => a.date < b.date ? 1 : -1)[0]; return l && (l.v < LABS[k].lo || l.v > LABS[k].hi) ? `${LABS[k].n} ${l.v} ${LABS[k].u} (${l.v < LABS[k].lo ? 'low' : 'high'})` : null; }).filter(Boolean);
   if (labsOut.length) out.push('Out-of-range labs: ' + labsOut.join('; ') + '. Discuss with your doctor.');
   const st = stiDue(); if (st.overdue) out.push('An STI test is due based on your partner log.');
+  const cof = avg(d7.filter(([, d]) => d.coffee).map(([, d]) => d.coffee)); if (cof != null && cof >= 4) out.push(`You average ${r1(cof)} caffeine drinks on days you have them. Over 4 a day can disturb sleep and make you pee more. Try none after 2pm.`);
+  const md = (S.mind || []).slice(-1)[0]; if (md && md.score >= 3 && md.date > addDays(today(), -14)) out.push("Your last mind check-in was heavy. How you feel matters as much as any lab number. Talking to someone you trust helps.");
   const tr = d30.filter(([, d]) => d.workout && d.workout !== 'Rest day').length; if (d30.length >= 14) out.push(`You trained ${tr} times in the last 30 days${tr > 24 ? ' with few rest days. Under-recovery can drop testosterone and libido' : ''}.`);
   return out.length ? out : ['Nothing stands out. Your logs look steady. Keep going.'];
 }
@@ -884,6 +1018,9 @@ function coachReply(q) {
   const s = q.toLowerCase(), d7 = lastN(7), a = ageYears();
   if (CRISIS.test(q)) { const H = HOTLINES[S.settings.region || 'ZA']; return `I'm really glad you said something. You don't have to handle this alone. Please reach out to someone right now:\n\n${H.items.slice(0, 4).map(i => '• ' + i[0] + ': ' + i[1]).join('\n')}\n\nIf you're in immediate danger, call emergency services. Talking to a friend you trust also helps.`; }
   if (/summary|overview|week|how am i|insight|analy/.test(s)) return 'Here is what I see in your data:\n\n• ' + insights().join('\n• ');
+  if (/fertil|sperm|baby|conceiv|pregnan|semen analysis/.test(s)) return fertTip() + '\n\nOther tips: keep a healthy weight, take a multivitamin with zinc, folate and vitamin D if you are low, and give it 3 months, because sperm take about 74 days to make. Log a semen analysis under Labs → Fertility.';
+  if (/kegel|pelvic|premature|last longer|finish (too )?(early|fast)|dribbl|leak/.test(s)) return 'Pelvic floor (Kegel) training helps erections, ejaculation control and after-pee dribbling. Studies show real results after 6–12 weeks of daily practice. Open the Kegel trainer from the Today screen: it guides you through each squeeze.\n\nFor finishing too fast, also try the "stop-start" technique: stop stimulation just before the point of no return, wait 30 seconds, then continue. Repeat 3 times.';
+  if (/sad|depress|down|lonely|alone|anxi|stress|worthless|empty|no motivation/.test(s)) { const H = HOTLINES[S.settings.region || 'ZA']; return "Thanks for telling me. A lot of men carry this quietly, and it's not a weakness. Sleep, movement, sunlight and talking to someone all help. If it has lasted 2+ weeks, a doctor can help too.\n\nYou can do the 2-question mind check-in on the Today screen to track how you're doing. Free, confidential support:\n" + H.items.slice(1, 4).map(i => '• ' + i[0] + ': ' + i[1]).join('\n'); }
   if (/bmi|weight|fat|waist/.test(s)) { const w = latest('weight'), b = w && bmiInfo(w.weight); return b ? `Your latest BMI is ${b.b} (${b.cat}). BMI doesn't separate muscle from fat, so if you lift, use waist ÷ height. Under 0.5 is good.` : 'Log your weight on the Body tab and your height in Settings, and I will work out your BMI.'; }
   if (/testo|\bt\b|hormon|trt|low t/.test(s)) { const tt = S.labs.filter(l => l.k === 'tt').sort((x, y) => x.date < y.date ? 1 : -1)[0]; return (tt ? `Your last total testosterone was ${tt.v} ng/dL on ${fmtDate(tt.date)} (typical range 264–916).\n\n` : 'No testosterone result logged yet.\n\n') + 'What helps naturally: 7–9 h sleep, lifting, losing belly fat, little alcohol, enough vitamin D and zinc, and managing stress. Test fasting before 10am, and repeat a low result before deciding anything. On TRT, keep an eye on hematocrit, estradiol and PSA.'; }
   if (/libido|sex drive|horny|drive/.test(s)) { const l = avg(d7.filter(([, d]) => d.libido != null).map(([, d]) => d.libido)); return (l != null ? `Your libido averaged ${r1(l)}/10 this week.\n\n` : '') + 'Common libido killers: poor sleep, stress, alcohol, overtraining, low calories, some antidepressants and hair-loss meds, and low testosterone or thyroid. If it is low for more than a few weeks, ask for a morning hormone panel.'; }
@@ -904,7 +1041,7 @@ function vCoach() {
   return `
   <div class="row between" style="margin-bottom:10px"><h2>Coach</h2><span class="lockbadge">● Offline · on-device</span></div>
   <div class="card"><div class="chat" id="chat">${CHAT.map(m => `<div class="msg ${m.me ? 'me' : 'ai'}">${esc(m.t)}</div>`).join('')}</div></div>
-  <div class="chips" style="margin-bottom:10px">${['Weekly summary', 'Testosterone', 'Libido', 'Erections', 'Peeing', 'Bowel', 'Sleep', 'Vitamins', 'STI testing', 'My life stage'].map(q => `<button class="chip" data-q="${q}">${q}</button>`).join('')}</div>
+  <div class="chips" style="margin-bottom:10px">${['Weekly summary', 'Testosterone', 'Libido', 'Erections', 'Last longer', 'Fertility', 'Feeling low', 'Peeing', 'Bowel', 'Sleep', 'Vitamins', 'STI testing', 'My life stage'].map(q => `<button class="chip" data-q="${q}">${q}</button>`).join('')}</div>
   <form id="cf" class="row" onsubmit="return false"><input type="text" id="cq" placeholder="Ask privately…" autocomplete="off" style="flex:1"><button class="btn pri" id="cs">Send</button></form>`;
 }
 AFTER.coach = () => {
@@ -914,6 +1051,98 @@ AFTER.coach = () => {
   on('[data-q]', 'click', e => ask(e.currentTarget.dataset.q));
   const c = $('#chat'); c.scrollTop = c.scrollHeight;
 };
+
+/* ---------- KEGEL TRAINER ---------- */
+const KLEVELS = { easy: { n: 'Beginner', hold: 3, rest: 3, reps: 10 }, mid: { n: 'Steady', hold: 5, rest: 5, reps: 10 }, hard: { n: 'Strong', hold: 8, rest: 6, reps: 12 }, flick: { n: 'Quick flicks', hold: 1, rest: 1, reps: 20 } };
+let KLEVEL = 'easy', KT = null;
+function stopKegel() { clearTimeout(KT); KT = null; }
+function vKegel() {
+  const ks = S.kegel || [], wk = ks.filter(k => k.date > addDays(today(), -7)).length;
+  const L = KLEVELS[KLEVEL];
+  return `
+  <h2 class="ptitle">Kegel trainer</h2>
+  <div class="grid3" style="margin-bottom:14px">
+    <div class="stat"><div class="k">This week</div><div class="v">${wk}</div><div class="s">sessions</div></div>
+    <div class="stat"><div class="k">Streak</div><div class="v">${(() => { let n = 0, d = today(); const has = x => ks.some(k => k.date === x); if (!has(d)) d = addDays(d, -1); while (has(d)) { n++; d = addDays(d, -1); } return n; })()}</div><div class="s">days</div></div>
+    <div class="stat"><div class="k">All time</div><div class="v">${ks.length}</div><div class="s">sessions</div></div>
+  </div>
+  <div class="card" style="text-align:center">
+    <div class="chips" style="justify-content:center;margin-bottom:8px">${Object.entries(KLEVELS).map(([k, v]) => `<button data-kl="${k}" class="chip ${k === KLEVEL ? 'on' : ''}">${v.n}</button>`).join('')}</div>
+    <div class="small muted">${L.reps} reps · squeeze ${L.hold}s · relax ${L.rest}s · about ${Math.round(L.reps * (L.hold + L.rest) / 60 * 10) / 10} min</div>
+    <div class="korb" id="korb"><div class="kring" id="kring"></div><div class="ktxt"><b id="kphase">Ready</b><span id="kcount">Tap start</span></div></div>
+    <div class="small muted" id="kreps">Rep 0 of ${L.reps}</div>
+    <button class="btn pri big" id="kgo" style="margin-top:14px">Start</button>
+  </div>
+  <div class="card"><h3><span class="ic">💡</span>Why men do Kegels</h3>
+    <ul class="small" style="margin:0;padding-left:18px;line-height:1.75">
+      <li><b>Harder erections:</b> these muscles keep blood in the penis.</li>
+      <li><b>Last longer:</b> better control over when you finish.</li>
+      <li><b>No after-dribble:</b> fewer drops after you pee.</li>
+      <li><b>Recovery:</b> recommended after prostate surgery.</li></ul>
+    <details><summary>How to find the right muscle</summary>
+      <p class="small">It's the muscle you'd use to stop peeing midstream, or to hold in gas. Try stopping your stream once to feel it, but don't train while peeing. When you squeeze, your penis should lift slightly and your testicles rise. Keep your stomach, thighs and butt relaxed, and breathe normally.</p></details>
+  </div>`;
+}
+AFTER.kegel = () => {
+  on('[data-kl]', 'click', e => { KLEVEL = e.currentTarget.dataset.kl; stopKegel(); render(); });
+  $('#kgo').onclick = () => {
+    if (KT) { stopKegel(); render(); return; }
+    const L = KLEVELS[KLEVEL]; let rep = 0, phase = 'rest', left = 0;
+    $('#kgo').textContent = 'Stop';
+    const ring = $('#kring');
+    const tick = () => {
+      if (!$('#kring')) return stopKegel();
+      if (left <= 0) {
+        if (phase === 'rest') {
+          if (rep >= L.reps) { // finished
+            S.kegel.push({ date: today(), level: KLEVEL, reps: L.reps }); save(); buzz([30, 60, 30]);
+            $('#kphase').textContent = 'Done 💪'; $('#kcount').textContent = 'Great session'; $('#kgo').textContent = 'Go again';
+            ring.style.transition = 'transform .4s'; ring.style.transform = 'scale(.7)'; KT = null; setTimeout(() => VIEW === 'kegel' && !KT && render(), 1600); return;
+          }
+          rep++; phase = 'hold'; left = L.hold; buzz(25);
+          ring.style.transition = `transform ${L.hold}s ease-out`; ring.style.transform = 'scale(1)'; ring.classList.add('hold');
+          $('#kphase').textContent = 'Squeeze'; $('#kreps').textContent = `Rep ${rep} of ${L.reps}`;
+        } else {
+          phase = 'rest'; left = L.rest; buzz(10);
+          ring.style.transition = `transform ${L.rest}s ease-in-out`; ring.style.transform = 'scale(.7)'; ring.classList.remove('hold');
+          $('#kphase').textContent = 'Relax';
+        }
+      }
+      $('#kcount').textContent = left + 's'; left--; KT = setTimeout(tick, 1000);
+    };
+    tick();
+  };
+};
+
+/* ---------- DOCTOR SUMMARY ---------- */
+function vReport() {
+  const d30 = lastN(30), a = ageYears(), w = latest('weight'), bm = w && bmiInfo(w.weight);
+  const av = (k, f = x => x[k]) => { const v = d30.map(([, d]) => f(d)).filter(x => x != null); return v.length ? r1(avg(v)) : '–'; };
+  const mw = d30.filter(([, d]) => d.mw), mwp = mw.length ? Math.round(mw.filter(([, d]) => d.mw === 'yes').length / mw.length * 100) + '%' : '–';
+  const sym = {}; d30.forEach(([, d]) => d.sym.forEach(x => sym[x] = (sym[x] || 0) + 1));
+  const labs = Object.keys(LABS).map(k => { const l = S.labs.filter(x => x.k === k).sort((x, y) => x.date < y.date ? 1 : -1)[0]; return l ? [k, l] : null; }).filter(Boolean);
+  const meds = {}; S.meds.filter(m => m.date > addDays(today(), -90)).sort((x, y) => x.date < y.date ? -1 : 1).forEach(m => meds[m.name.toLowerCase()] = m);
+  const lastTest = S.tests.slice().sort((x, y) => x.date < y.date ? 1 : -1)[0], mind = (S.mind || []).slice(-1)[0];
+  const row = (k, v) => `<tr><td>${k}</td><td class="n">${v}</td></tr>`;
+  return `
+  <div class="row between noprint" style="margin-bottom:14px"><h2>Doctor summary</h2><button class="btn pri" id="rPrint">Print / Save PDF</button></div>
+  <p class="small muted noprint" style="margin-top:-6px">Show this screen at your appointment, or save it as a PDF. It's made on your phone and isn't sent anywhere.</p>
+  <div class="card report">
+    <h3>Health summary · ${esc(fmtDate(today()))}</h3>
+    <table>${row('Age', a ?? '–')}${row('Height', S.profile.heightCm ? r1(toLen(S.profile.heightCm)) + ' ' + lenU() : '–')}${row('Weight', w ? r1(toW(w.weight)) + ' ' + wU() : '–')}${row('BMI', bm ? bm.b + ' (' + bm.cat + ')' : '–')}</table>
+    <h3 style="margin-top:16px">Last 30 days (${d30.length} days logged)</h3>
+    <table>${row('Sleep, average', av('sleep') + ' h')}${row('Libido, average', av('libido') + ' / 10')}${row('Energy, average', av('energy') + ' / 10')}${row('Mood, average', av('mood') + ' / 10')}${row('Morning erections', mwp)}${row('Urinations per day', av('pee', d => d.pee || null))}${row('Bowel movements per day', av('b', d => d.bowel.length))}${row('Alcohol, drinks per day', av('alcohol', d => d.alcohol ?? 0))}${row('Ejaculations, total', d30.reduce((x, [, d]) => x + (d.ejac || 0), 0))}</table>
+    <h3 style="margin-top:16px">Symptoms (days reported, last 30)</h3>
+    ${Object.keys(sym).length ? `<table>${Object.entries(sym).sort((x, y) => y[1] - x[1]).map(([k, v]) => row(esc(k), v)).join('')}</table>` : '<p class="small muted">None logged.</p>'}
+    <h3 style="margin-top:16px">Latest lab results</h3>
+    ${labs.length ? `<table><tr><th>Test</th><th>Result</th><th>Date</th><th>Typical</th></tr>${labs.map(([k, l]) => `<tr><td>${LABS[k].n}</td><td class="n"><b>${l.v}</b> ${LABS[k].u}${l.v < LABS[k].lo ? ' ↓' : l.v > LABS[k].hi ? ' ↑' : ''}</td><td>${esc(shortDate(l.date))}</td><td class="n">${rng(LABS[k])}</td></tr>`).join('')}</table>` : '<p class="small muted">None logged.</p>'}
+    <h3 style="margin-top:16px">Medication, supplements & TRT (last 90 days)</h3>
+    ${Object.keys(meds).length ? `<table>${Object.values(meds).map(m => row(esc(m.name), esc(m.dose || '') + ' · last ' + esc(shortDate(m.date)))).join('')}</table>` : '<p class="small muted">None logged.</p>'}
+    <h3 style="margin-top:16px">Other</h3>
+    <table>${row('Last STI test', lastTest ? esc(shortDate(lastTest.date)) + ' · ' + esc(lastTest.result) : '–')}${row('Mood check-in (PHQ-2, 0–6)', mind ? mind.score + ' on ' + esc(shortDate(mind.date)) + (mind.score >= 3 ? ' · worth discussing' : '') : '–')}</table>
+  </div>`;
+}
+AFTER.report = () => { $('#rPrint').onclick = () => window.print(); };
 
 /* ---------- SETTINGS ---------- */
 function vSettings() {
@@ -935,6 +1164,7 @@ function vSettings() {
     <p class="small muted">Tip: tap the "Helm" title three times to lock instantly.</p>
     <div class="row" style="margin-top:6px"><button class="btn" id="pPin">Change PIN</button></div>
   </div>
+  <div class="card"><h3>Doctor summary</h3><p class="small muted" style="margin-top:-4px">A one-page summary of your last 30 days, labs and meds to show your doctor.</p><button class="btn" data-goto="report">Open summary</button></div>
   <div class="card"><h3>Backup</h3>
     <p class="small muted" style="margin-top:-4px">Backups stay encrypted with your PIN. You need the same PIN to restore one.</p>
     <div class="row"><button class="btn" id="pExp">Download encrypted backup</button><label class="btn">Restore backup<input type="file" id="pImp" accept=".json,application/json" class="hidden"></label></div>
@@ -970,12 +1200,12 @@ AFTER.settings = () => {
     const f = e.target.files[0]; if (!f) return;
     try {
       const v = JSON.parse(await f.text());
-      const open = async pin => JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.iv) }, await deriveKey(pin, unb64(v.salt)), unb64(v.ct))));
+      const open = async pin => JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.iv) }, await deriveKey(pin, unb64(v.salt), v.it || 310000), unb64(v.ct))));
       let data;
       try { data = await open(PINCUR); }
       catch { const other = prompt('This backup was made with a different PIN. Enter that PIN:'); if (!other) return; data = await open(other); }
       if (!confirm('Replace everything on this device with the backup?')) return;
-      S = data; await saveNow(); toast('Backup restored. Your current PIN still unlocks it.'); render();
+      S = data; migrate(); await saveNow(); toast('Backup restored. Your current PIN still unlocks it.'); render();
     } catch { alert("Couldn't open that backup. Check the file and the PIN."); }
     e.target.value = '';
   };
@@ -1024,9 +1254,10 @@ async function key(k) {
   if (PINMODE === 'unlock') {
     $('#pinErr').textContent = 'Unlocking…'; BUSY = true;
     try {
-      const v = JSON.parse(localStorage.getItem(STORE)); const salt = unb64(v.salt); const k2 = await deriveKey(pin, salt);
+      const v = JSON.parse(localStorage.getItem(STORE)); const salt = unb64(v.salt); const k2 = await deriveKey(pin, salt, v.it || 310000);
       S = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.iv) }, k2, unb64(v.ct))));
-      KEY = k2; SALT = salt; PINCUR = pin; FAILS = 0; localStorage.removeItem('helm.fails'); localStorage.removeItem('helm.wait'); pruneDays(); unlocked();
+      KEY = k2; SALT = salt; PINCUR = pin; FAILS = 0; localStorage.removeItem('helm.fails'); localStorage.removeItem('helm.wait'); migrate(); pruneDays(); unlocked();
+      if ((v.it || 310000) !== ITER) deriveKey(pin, SALT).then(k => { KEY = k; saveNow(); });
       if (pin.length !== NEWLEN) setTimeout(() => { startPin('change'); $('#lockTitle').textContent = 'New: 4-digit PIN'; $('#lockSub').textContent = 'Helm now uses a shorter PIN. Choose your 4 digits'; }, 400);
     } catch {
       FAILS = +(localStorage.getItem('helm.fails') || 0) + 1; localStorage.setItem('helm.fails', FAILS);
@@ -1040,12 +1271,12 @@ async function key(k) {
   if (!PINFIRST) { PINFIRST = pin; PINBUF = ''; drawPin(); $('#lockSub').textContent = 'Enter it again to confirm'; return; }
   if (pin !== PINFIRST) { PINFIRST = ''; PINBUF = ''; drawPin(); $('#pinErr').textContent = "PINs didn't match. Try again."; $('#lockSub').textContent = `Choose a ${PINLEN}-digit PIN`; shakePin(); return; }
   SALT = crypto.getRandomValues(new Uint8Array(16)); KEY = await deriveKey(pin, SALT); PINCUR = pin;
-  if (!S) S = freshState();
+  if (!S) { S = freshState(); migrate(); }
   await saveNow(); toast(PINMODE === 'change' ? 'PIN changed' : 'Your vault is ready'); unlocked();
 }
 $('#cancelPin').onclick = () => { if (KEY) unlocked(); };
 function unlocked() { BUSY = false; $('#pinErr').textContent = ''; $('#lock').classList.add('hidden'); PINBUF = ''; render(); }
-function lockNow() { if (!KEY) return; if (PINMODE === 'change' && !$('#lock').classList.contains('hidden')) PINMODE = 'unlock'; clearTimeout(saveT); saveNow().then(() => { KEY = null; S = null; CHAT = []; $('#view').innerHTML = ''; startPin('unlock'); }); }
+function lockNow() { if (!KEY) return; stopKegel(); if (PINMODE === 'change' && !$('#lock').classList.contains('hidden')) PINMODE = 'unlock'; clearTimeout(saveT); saveNow().then(() => { KEY = null; S = null; CHAT = []; $('#view').innerHTML = ''; startPin('unlock'); }); }
 $('#lockNow').onclick = lockNow;
 $('#forgotBtn').onclick = () => {
   if (confirm('Your data is encrypted with your PIN and cannot be recovered without it. Delete everything and start fresh?') && prompt('Type DELETE to confirm') === 'DELETE') { localStorage.removeItem(STORE); location.reload(); }
